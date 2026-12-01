@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.5.7-beta (2026-12-01)
+
+Fixes to the welcome message on your home page, to the message shown when a build fails, and to importing home pages.
+
+### Fixes
+
+- **Your welcome message on the home page** — When you wrote your own welcome message on Home and Pages, Telar's default welcome message still appeared above yours on your published site, and you couldn't remove it in the Compositor. Now your message appears on the site in place of the default one. If you leave the field empty, the default message appears, as the editor indicates. On a site published before this release, your message appears without the default one the next time you publish. If the Publish page shows "Everything is up to date", edit your welcome message, then publish.
+- **Which build step failed** — When your site's build failed, the Publish page showed only "Something went wrong while building your site." Now the page shows the step where the build failed, whether the problem is likely in your content, and what you can do.
+- **Home pages with Windows line endings** — When you imported a site whose home page was saved with Windows line endings, the Compositor left out the page's section headings and welcome message. The Compositor now reads them.
+
 ## v1.5.6-beta (2026-11-01)
 
 Fixes to upgrades from the Compositor, to the first publish of an imported site, and to the site menu.
