@@ -1382,3 +1382,44 @@ describe("isRepoPrivate", () => {
     await expect(isRepoPrivate(TOKEN, OWNER, REPO)).resolves.toBeNull();
   });
 });
+
+describe("mapStepsToBuildPhases — the workflow's own step names", () => {
+  const done = (name: string, conclusion = "success") => ({ name, status: "completed", conclusion });
+  const phaseOf = (steps: ReturnType<typeof done>[], id: string) =>
+    mapStepsToBuildPhases(steps).find((p) => p.id === id)!;
+
+  it("a run where 'Set up Ruby' failed concludes in failure at the setup phase only", () => {
+    const phases = mapStepsToBuildPhases([
+      done("Checkout repository"),
+      done("Set up Ruby", "failure"),
+      done("Set up Python", "skipped"),
+      done("Build JavaScript bundle", "skipped"),
+    ]);
+    expect(phases.filter((p) => p.conclusion === "failure").map((p) => p.id)).toEqual(["setup"]);
+  });
+
+  it("a run where 'Process audio objects (peaks + clips)' failed concludes in failure at the iiif phase", () => {
+    const phases = mapStepsToBuildPhases([
+      done("Build Jekyll site"),
+      done("Restore audio data from cache"),
+      done("Process audio objects (peaks + clips)", "failure"),
+      done("Generate IIIF tiles into _site", "skipped"),
+    ]);
+    expect(phases.filter((p) => p.conclusion === "failure").map((p) => p.id)).toEqual(["iiif"]);
+  });
+
+  it.each([
+    ["Install audio processing tools (audiowaveform)", "setup"],
+    ["Check for destination conflicts", "build-site"],
+    ["Encrypt protected stories", "build-site"],
+    ["Restore audio data from cache", "iiif"],
+    ["Detect if audio regeneration is needed", "iiif"],
+    ["Process audio objects (peaks + clips)", "iiif"],
+    ["Copy audio data to cache directory", "iiif"],
+    ["Save audio data to cache", "iiif"],
+    ["Restore audio data from cache (when skipping regeneration)", "iiif"],
+    ["Hash the IIIF tile inputs", "iiif"],
+  ])("a failure of %s lands in %s", (name, id) => {
+    expect(phaseOf([done(name, "failure")], id).conclusion).toBe("failure");
+  });
+});

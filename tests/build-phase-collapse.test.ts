@@ -6,6 +6,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  failedBuildPhase,
   resolvePublishSteps,
   type PublishStep,
 } from "~/components/features/site-status/build-phase-collapse";
@@ -97,5 +98,31 @@ describe("resolvePublishSteps", () => {
     const { steps, activeStep } = resolvePublishSteps(phases("completed", "success"));
     for (const s of steps) expect(s.status).toBe("completed");
     expect(activeStep).toBe(7);
+  });
+});
+
+describe("failedBuildPhase", () => {
+  const failing = (id: string): BuildPhaseStatus[] =>
+    PHASE_IDS.map((p) => ({
+      id: p,
+      label: p,
+      status: "completed" as const,
+      conclusion: p === id ? ("failure" as const) : ("success" as const),
+    }));
+
+  it.each([
+    ["setup", "popover.publishing.steps.setup", "failure_card.cause_framework"],
+    ["build-js", "popover.publishing.steps.build_js", "failure_card.cause_framework"],
+    ["process-data", "popover.publishing.steps.process_data", "failure_card.cause_content"],
+    ["build-site", "popover.publishing.steps.build_site", "failure_card.cause_content"],
+    ["iiif", "popover.publishing.steps.media", "failure_card.cause_media"],
+    ["deploy", "popover.publishing.steps.deploy", "failure_card.cause_deploy"],
+  ])("%s names its tracker label and cause", (id, labelKey, causeKey) => {
+    expect(failedBuildPhase(failing(id))).toEqual({ id, labelKey, causeKey });
+  });
+
+  it("is null without phases or without a failed phase", () => {
+    expect(failedBuildPhase(null)).toBeNull();
+    expect(failedBuildPhase(phases("completed", "success"))).toBeNull();
   });
 });

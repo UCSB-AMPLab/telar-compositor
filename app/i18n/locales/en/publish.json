@@ -37,6 +37,11 @@
   "failure_card": {
     "heading": "Build failed",
     "description": "Something went wrong while building your site.",
+    "failed_step": "The build failed at the “{{step}}” step.",
+    "cause_framework": "At this step, GitHub installs and prepares the software that builds your site, so the problem is not in your content. Try again in a few minutes. If it fails at the same step again, use the Report a bug button to tell us.",
+    "cause_content": "At this step, Telar reads your stories, objects and pages to build your site. Something in your content may need correcting. Use the Report a bug button to tell us, and we'll help you find it.",
+    "cause_media": "At this step, Telar prepares your images and audio for viewing and listening. One of your image or audio files may be damaged or in a format Telar can't read. Use the Report a bug button to tell us, and we'll help you find it.",
+    "cause_deploy": "At this step, GitHub puts your site online, so the problem is not in your content. Try again in a few minutes. If it fails at the same step again, use the Report a bug button to tell us.",
     "private_repo": "Your repository is private, and GitHub Pages doesn't publish private repositories on free GitHub accounts. Make the repository public, or use a paid GitHub account, then publish again.",
     "private_repo_cta": "Open repository settings",
     "view_actions": "View build details",
