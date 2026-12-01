@@ -25,7 +25,7 @@
  * normalisation, Windows-line-ending repos would silently no-op every
  * transform.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 // (No drizzle / db imports — every function in this module is pure and operates
@@ -102,6 +102,27 @@ It is based on [Paisajes Coloniales](https://paisajescoloniales.com/), and inspi
 // V1.3.0 replacement bodies — Transform A output
 // (verbatim from the framework v1.3.0 template)
 // ---------------------------------------------------------------------------
+
+/**
+ * The stock welcome block of the home page as the framework template ships it:
+ * the language assignment, the EN/ES comment, and the welcome line that falls
+ * back to the English welcome for a language pack without its own. Written to
+ * index.md when the welcome is the framework default and the file has no block.
+ */
+export const V183_WELCOME_BLOCK = `{% assign lang = site.data.languages[site.telar_language] | default: site.data.languages.en %}
+<!--
+  EN: Default welcome content for this page comes from your language
+  pack (lang.index_page.welcome in _data/languages/<telar_language>.yml).
+  To replace it with your own, delete the line that follows and write
+  your welcome content here in markdown.
+
+  ES: El contenido de bienvenida predeterminado de esta página viene
+  del paquete de idioma (lang.index_page.welcome en _data/languages/<telar_language>.yml).
+  Para reemplazarlo con el tuyo, borra la línea que sigue y escribe
+  tu contenido de bienvenida aquí en markdown.
+-->
+
+{{ lang.index_page.welcome | default: site.data.languages.en.index_page.welcome | markdownify }}`;
 
 export const V130_BODIES = {
   index: `{% assign lang = site.data.languages[site.telar_language] | default: site.data.languages.en %}

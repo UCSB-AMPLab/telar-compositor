@@ -49,7 +49,7 @@
  * is NEVER keyed off `isPublishing`, which flips false on commit return,
  * before the build runs.
  *
- * @version v1.5.6-beta
+ * @version v1.5.7-beta
  */
 
 import { eq } from "drizzle-orm";
@@ -85,11 +85,10 @@ import { OperationLockNotice } from "~/components/features/collaboration/Operati
 import {
   commitFilesToRepo,
   listWorkflowRunsBySha,
-  getJobSteps,
   isRepoPrivate,
-  mapStepsToBuildPhases,
   StaleHeadError,
 } from "~/lib/commit.server";
+import { pollBuildPhases } from "~/lib/build-poll.server";
 import { fetchFrameworkFilesAtVersion, healMissingFrameworkFiles } from "~/lib/upgrade.server";
 import { getInstallationInfo, getInstallationToken, resolveProjectToken } from "~/lib/github-app.server";
 import { capturePagesOnLoad } from "~/lib/page-capture.server";
@@ -102,7 +101,7 @@ import { repairBuildWorkflow } from "~/lib/build-workflow.server";
 import { readRepoWriteGate, type RepoWriteGate } from "~/lib/upgrade-gate.server";
 import { normalizeVersionTag } from "~/lib/version";
 import type { BuildPhaseStatus } from "~/lib/commit.server";
-import { resolvePublishSteps } from "~/components/features/site-status/build-phase-collapse";
+import { failedBuildPhase, resolvePublishSteps } from "~/components/features/site-status/build-phase-collapse";
 import { PublishingStepper } from "~/components/features/site-status/PublishingStepper";
 import {
   computeChangeSummary,
@@ -1145,24 +1144,39 @@ function BuildFailureCard({
   repoPrivate,
   repoFullName,
   buildUrl,
+  phases,
   onRetry,
 }: {
   repoPrivate: boolean | null;
   repoFullName: string | null;
   buildUrl: string | null;
+  phases: BuildPhaseStatus[] | null;
   onRetry: () => void;
 }) {
   const { t } = useTranslation("publish");
+  const { t: tPopover } = useTranslation("popover");
   const causeIsVisibility = repoPrivate === true;
+  const failed = causeIsVisibility ? null : failedBuildPhase(phases);
   return (
     <div className="rounded-lg bg-terracotta-pale border border-terracotta px-6 py-8 text-center">
       <XCircle className="w-12 h-12 text-terracotta mx-auto mb-3" />
       <h2 className="font-heading font-bold text-xl text-charcoal-deep mb-2">
         {t("failure_card.heading")}
       </h2>
-      <p className="font-body text-sm text-charcoal/70 mb-6">
-        {t(causeIsVisibility ? "failure_card.private_repo" : "failure_card.description")}
-      </p>
+      {failed ? (
+        <div className="font-body text-sm text-charcoal/70 mb-6 space-y-2">
+          <p>
+            {t("failure_card.failed_step", {
+              step: tPopover(failed.labelKey.replace(/^popover\./, "")),
+            })}
+          </p>
+          <p>{t(failed.causeKey)}</p>
+        </div>
+      ) : (
+        <p className="font-body text-sm text-charcoal/70 mb-6">
+          {t(causeIsVisibility ? "failure_card.private_repo" : "failure_card.description")}
+        </p>
+      )}
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         {causeIsVisibility && repoFullName && (
           <a
@@ -2408,22 +2422,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
         const repoPrivate = await privateRepoIfBuildFailed(run, projectToken, owner, repo);
 
-        if (runIdParam) {
-          const jobSteps = await getJobSteps(projectToken, owner, repo, Number(runIdParam));
-          const phases = mapStepsToBuildPhases(jobSteps);
-          return {
-            ok: true,
-            intent: "poll-build",
-            sha,
-            buildStatus: run.status,
-            buildConclusion: run.conclusion,
-            buildUrl: run.html_url,
-            runId: run.id,
-            phases,
-            repoPrivate,
-          };
-        }
-
+        const phases = await pollBuildPhases(projectToken, owner, repo, run, runIdParam);
         return {
           ok: true,
           intent: "poll-build",
@@ -2432,7 +2431,7 @@ export async function action({ request, context }: Route.ActionArgs) {
           buildConclusion: run.conclusion,
           buildUrl: run.html_url,
           runId: run.id,
-          phases: null,
+          phases,
           repoPrivate,
         };
       } catch (err) {
@@ -3292,6 +3291,7 @@ export default function PublishPage({ loaderData }: Route.ComponentProps) {
               repoPrivate={repoPrivate}
               repoFullName={repoFullName}
               buildUrl={buildUrl}
+              phases={buildPhases}
               onRetry={handleRetry}
             />
           ) : (

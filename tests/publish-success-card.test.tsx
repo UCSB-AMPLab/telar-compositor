@@ -13,7 +13,7 @@
  * by call order (validation / publish / poll / repair), useIsConvenor → true,
  * useCollaborationContext stubbed inert.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -70,6 +70,7 @@ const pollFetcher = () => fetchers.poll;
 const stableT = (key: string, opts?: Record<string, unknown>) => {
   // Surface interpolated url so the "Published. <url>" assertion can match.
   if (opts && typeof opts.url === "string") return `${key} ${opts.url}`;
+  if (opts && typeof opts.step === "string") return `${key} ${opts.step}`;
   return key;
 };
 vi.mock("react-i18next", () => ({
@@ -307,6 +308,49 @@ describe("success card is gated on build completion", () => {
     expect(screen.getByText("failure_card.heading")).toBeTruthy();
     expect(screen.getByText("failure_card.description")).toBeTruthy();
     expect(screen.queryByText("build.publish_failed_description")).toBeNull();
+  });
+
+  describe("the failure card names the failed phase", () => {
+    const failing = (id: string) =>
+      ["setup", "build-js", "process-data", "build-site", "iiif", "deploy"].map((p) => ({
+        id: p,
+        label: p,
+        status: "completed",
+        conclusion: p === id ? "failure" : "success",
+      }));
+
+    it.each([
+      ["setup", "publishing.steps.setup", "failure_card.cause_framework"],
+      ["process-data", "publishing.steps.process_data", "failure_card.cause_content"],
+      ["iiif", "publishing.steps.media", "failure_card.cause_media"],
+      ["deploy", "publishing.steps.deploy", "failure_card.cause_deploy"],
+    ])("%s shows its tracker label and cause", async (id, label, cause) => {
+      commitSucceeded();
+      pollReturns("completed", "failure", failing(id));
+      await renderPublish();
+      expect(screen.getByText(`failure_card.failed_step ${label}`)).toBeTruthy();
+      expect(screen.getByText(cause)).toBeTruthy();
+      expect(screen.queryByText("failure_card.description")).toBeNull();
+      expect(screen.getByText("failure_card.view_actions")).toBeTruthy();
+      expect(screen.getByText("failure_card.try_again")).toBeTruthy();
+    });
+
+    it("shows the generic description when no phases are known", async () => {
+      commitSucceeded();
+      pollReturns("completed", "failure", null);
+      await renderPublish();
+      expect(screen.getByText("failure_card.description")).toBeTruthy();
+      expect(screen.queryByText(/failure_card\.failed_step/)).toBeNull();
+    });
+
+    it("shows the private-repository text whatever the phases say", async () => {
+      commitSucceeded();
+      pollReturns("completed", "failure", failing("setup"));
+      (fetchers.poll.data as Record<string, unknown>).repoPrivate = true;
+      await renderPublish();
+      expect(screen.getByText("failure_card.private_repo")).toBeTruthy();
+      expect(screen.queryByText(/failure_card\.failed_step/)).toBeNull();
+    });
   });
 
   describe("the story files the publish left", () => {

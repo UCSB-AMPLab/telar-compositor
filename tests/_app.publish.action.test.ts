@@ -24,7 +24,7 @@
  * answers for, which is what lets a caller running two builds at once — the
  * repair's rebuild beside a publish — tell a late answer from the current one.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -142,7 +142,7 @@ vi.mock("~/lib/publish.server", async (orig) => {
 // ---------------------------------------------------------------------------
 
 import { action } from "~/routes/_app.publish";
-import { listWorkflowRunsBySha, isRepoPrivate } from "~/lib/commit.server";
+import { listWorkflowRunsBySha, isRepoPrivate, getJobSteps, mapStepsToBuildPhases } from "~/lib/commit.server";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -393,6 +393,19 @@ describe("publish action — poll-build names the commit it answers for", () => 
 
     expect(await poll("asked-sha")).toMatchObject({ repoPrivate: true });
     expect(isRepoPrivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries the phases of a completed run even when the caller sent no run id", async () => {
+    const steps = [{ name: "Set up Ruby", status: "completed", conclusion: "failure" }];
+    const phases = [{ id: "setup", label: "Setup", status: "completed", conclusion: "failure" }];
+    vi.mocked(getJobSteps).mockResolvedValueOnce(steps as never);
+    vi.mocked(mapStepsToBuildPhases).mockReturnValueOnce(phases as never);
+    vi.mocked(listWorkflowRunsBySha).mockResolvedValue([
+      { id: 15, status: "completed", conclusion: "failure", html_url: "https://gh/run/15" },
+    ] as never);
+
+    expect(await poll("asked-sha")).toMatchObject({ runId: 15, phases });
+    expect(getJobSteps).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), 15);
   });
 
   it("does not ask when the build succeeded", async () => {

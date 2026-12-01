@@ -5,7 +5,7 @@
  * Pure logic; BuildPhaseStatus is imported type-only so no server runtime is
  * pulled into the client bundle.
  *
- * @version v1.3.0-beta
+ * @version v1.5.7-beta
  */
 
 import type { BuildPhaseStatus } from "~/lib/commit.server";
@@ -82,4 +82,55 @@ export function resolvePublishSteps(
   const activeStep = firstIncomplete === -1 ? steps.length : firstIncomplete + 1;
 
   return { steps, activeStep, totalSteps: 7 };
+}
+
+/**
+ * The sentence that explains a failed phase: who can fix it, and where. The
+ * keys are written out in full so the catalogue scan finds each one in use.
+ */
+export type FailureCauseKey =
+  | "failure_card.cause_framework"
+  | "failure_card.cause_content"
+  | "failure_card.cause_media"
+  | "failure_card.cause_deploy";
+
+const PHASE_CAUSE: Record<PublishStep["id"], FailureCauseKey | null> = {
+  dispatch: null,
+  setup: "failure_card.cause_framework",
+  "build-js": "failure_card.cause_framework",
+  "process-data": "failure_card.cause_content",
+  "build-site": "failure_card.cause_content",
+  iiif: "failure_card.cause_media",
+  deploy: "failure_card.cause_deploy",
+};
+
+export interface FailedBuildPhase {
+  id: PublishStep["id"];
+  /** Fully-qualified i18n key of the tracker label, under popover.publishing.steps.* */
+  labelKey: string;
+  /** i18n key, in the publish namespace, of the cause sentence. */
+  causeKey: FailureCauseKey;
+}
+
+/**
+ * The first polled phase that concluded in failure, with the tracker's label
+ * key and the cause sentence for its group; null when no phase failed or the
+ * phases are not known.
+ */
+export function failedBuildPhase(
+  phases: BuildPhaseStatus[] | null,
+): FailedBuildPhase | null {
+  if (!phases) return null;
+  for (const { id, keySuffix } of BUILD_STEP_KEYS) {
+    const phase = phases.find((p) => p.id === id);
+    const cause = PHASE_CAUSE[id];
+    if (phase?.conclusion === "failure" && cause) {
+      return {
+        id,
+        labelKey: `${STEP_LABEL_PREFIX}.${keySuffix}`,
+        causeKey: cause,
+      };
+    }
+  }
+  return null;
 }

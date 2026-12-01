@@ -10,7 +10,7 @@
  * path, the cascade-aware `deleteProjectCascade`, and the orphan-story
  * detection plus `.compositor-ignored` parsing.
  *
- * @version v1.5.5-beta
+ * @version v1.5.7-beta
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Papa from "papaparse";
@@ -180,6 +180,16 @@ objects_intro: Browse the collection
     expect(result.stories_heading).toBe("Our Stories");
     expect(result.stories_intro).toBe("Explore our narratives");
     expect(result.welcome_body).toBeUndefined();
+  });
+
+  it("reads a CRLF file with the stock block and the author's text", () => {
+    const block =
+      "{% assign lang = site.data.languages[site.telar_language] | default: site.data.languages.en %}\n\n" +
+      "{{ lang.index_page.welcome | default: site.data.languages.en.index_page.welcome | markdownify }}";
+    const content = `---\nlayout: index\nstories_heading: Our Stories\n---\n\n${block}\n\nOur words.\n`.replace(/\n/g, "\r\n");
+    const result = parseIndexMd(content);
+    expect(result.stories_heading).toBe("Our Stories");
+    expect(result.welcome_body).toBe("Our words.");
   });
 
   it("returns empty object when no frontmatter delimiters", () => {

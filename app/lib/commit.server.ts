@@ -16,7 +16,7 @@
  *   - getLatestWorkflowRun: fetch the most recently created run for a named workflow
  *   - getWorkflowRun: fetch one run by its id
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { getFileAtRef, graphqlGitHub, githubHeaders } from "~/lib/github.server";
@@ -798,6 +798,7 @@ const BUILD_STEP_TO_PHASE: Record<string, string> = {
   "Set up Ruby": "setup",
   "Set up Python": "setup",
   "Install libvips (for fast IIIF tile generation)": "setup",
+  "Install audio processing tools (audiowaveform)": "setup",
   "Install Python dependencies": "setup",
   "Set up Node.js": "setup",
   "Build JavaScript bundle": "build-js",
@@ -806,6 +807,15 @@ const BUILD_STEP_TO_PHASE: Record<string, string> = {
   "Generate Jekyll collections": "process-data",
   "Generate search data": "process-data",
   "Build Jekyll site": "build-site",
+  "Check for destination conflicts": "build-site",
+  "Encrypt protected stories": "build-site",
+  "Restore audio data from cache": "iiif",
+  "Detect if audio regeneration is needed": "iiif",
+  "Process audio objects (peaks + clips)": "iiif",
+  "Copy audio data to cache directory": "iiif",
+  "Save audio data to cache": "iiif",
+  "Restore audio data from cache (when skipping regeneration)": "iiif",
+  "Hash the IIIF tile inputs": "iiif",
   "Restore IIIF tiles from cache": "iiif",
   "Detect if IIIF regeneration is needed": "iiif",
   "Generate IIIF tiles into _site": "iiif",

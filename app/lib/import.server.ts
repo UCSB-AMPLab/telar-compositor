@@ -26,7 +26,7 @@
  * defaults are written to D1 alone and reach `_config.yml` at the next
  * publish, so creating a course cannot fail on a GitHub error.
  *
- * @version v1.5.6-beta
+ * @version v1.5.7-beta
  */
 
 import { KNOWN_STORY_KEYS, isStoryStepRow } from "~/lib/story-step-rows";
@@ -516,7 +516,7 @@ export function isSafeObjectId(objectId: string): boolean {
  */
 export function parseIndexMd(content: string | null | undefined): LandingData {
   if (!content) return {};
-  const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?([\s\S]*)$/);
   if (!match) return {};
   const frontmatter = (parseYaml(match[1]) as Record<string, unknown>) ?? {};
   // Recognise the canonical v1.3.0 welcome liquid block and store

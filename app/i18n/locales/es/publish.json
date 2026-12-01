@@ -37,6 +37,11 @@
   "failure_card": {
     "heading": "Falló la construcción del sitio",
     "description": "Algo salió mal al construir tu sitio.",
+    "failed_step": "La construcción falló en el paso «{{step}}».",
+    "cause_framework": "En este paso, GitHub instala y prepara el software que construye tu sitio, así que el problema no está en tu contenido. Intenta de nuevo en unos minutos. Si vuelve a fallar en el mismo paso, avísanos con el botón «Reportar un error».",
+    "cause_content": "En este paso, Telar lee tus historias, objetos y páginas para armar el sitio. Es posible que haya que corregir algo en tu contenido. Avísanos con el botón «Reportar un error» y te ayudamos a encontrarlo.",
+    "cause_media": "En este paso, Telar prepara tus imágenes y archivos de audio para que se puedan ver y escuchar. Puede que alguno de esos archivos esté dañado o tenga un formato que Telar no puede leer. Avísanos con el botón «Reportar un error» y te ayudamos a encontrarlo.",
+    "cause_deploy": "En este paso, GitHub pone tu sitio en línea, así que el problema no está en tu contenido. Intenta de nuevo en unos minutos. Si vuelve a fallar en el mismo paso, avísanos con el botón «Reportar un error».",
     "private_repo": "Tu repositorio es privado, y GitHub Pages no publica repositorios privados cuando la cuenta de GitHub es gratuita. Cambia el repositorio a público o usa una cuenta de pago, luego publica de nuevo.",
     "private_repo_cta": "Abrir la configuración del repositorio en GitHub",
     "view_actions": "Ver los detalles de la construcción",
