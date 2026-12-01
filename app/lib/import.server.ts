@@ -516,7 +516,7 @@ export function isSafeObjectId(objectId: string): boolean {
  */
 export function parseIndexMd(content: string | null | undefined): LandingData {
   if (!content) return {};
-  const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?([\s\S]*)$/);
   if (!match) return {};
   const frontmatter = (parseYaml(match[1]) as Record<string, unknown>) ?? {};
   // Recognise the canonical v1.3.0 welcome liquid block and store

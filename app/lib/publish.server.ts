@@ -121,8 +121,10 @@ import { storyIdRefusal } from "~/lib/story-id";
 import {
   V121_BODIES,
   V121_FRONTMATTER_DEFAULTS,
+  V183_WELCOME_BLOCK,
   normalizeBody,
   splitWelcomeLiquidBlock,
+  welcomeTextOf,
 } from "~/lib/v130-ingest.server";
 import {
   projects,
@@ -5645,14 +5647,17 @@ export function indexMdForPublish(
     landing.welcome_body !== null &&
     landing.welcome_body !== undefined &&
     normalizeBody(landing.welcome_body) !== normalizeBody(V121_BODIES.index);
-  // A body that opens with the stock welcome block keeps it; the author's text
-  // goes under it.
-  const existingBlock = splitWelcomeLiquidBlock(match[2])?.block;
+  // The welcome is one field: the author's text replaces the framework's
+  // default, so it is written without the stock block. A stored welcome that
+  // is empty or only the block means the default: the file's block stays, or
+  // the stock block is written when the file has none. A welcome that is not
+  // stored at all leaves the file's body as it is.
+  const authorText = useLandingBody ? welcomeTextOf(landing.welcome_body!) : "";
   const body = !useLandingBody
     ? match[2].trim()
-    : existingBlock && !splitWelcomeLiquidBlock(landing.welcome_body!)
-      ? [existingBlock, landing.welcome_body!.trim()].filter(Boolean).join("\n\n")
-      : landing.welcome_body!;
+    : authorText.trim() !== ""
+      ? authorText
+      : (splitWelcomeLiquidBlock(match[2])?.block ?? V183_WELCOME_BLOCK);
   return renderIndexMd({
     preserved: preservedLines,
     managed: managedLandingFields(landing),
@@ -5737,7 +5742,7 @@ export function buildIndexMd(
   },
 ): string {
   // Drop welcome_body when it equals the v1.2.1 default. First-publish
-  // path has no parsed-body fallback, so emit empty string.
+  // path has no parsed-body fallback, so it writes the stock block.
   const useLandingBody =
     landing.welcome_body !== null &&
     landing.welcome_body !== undefined &&
@@ -5747,7 +5752,12 @@ export function buildIndexMd(
     // otherwise lack: without `layout: index` the page is not the home page.
     preserved: INDEX_MD_FRAMEWORK_LINES,
     managed: managedLandingFields(landing),
-    body: useLandingBody ? landing.welcome_body! : "",
+    // Author text stored behind the stock block is written without it. No
+    // author text means the framework default, which is the stock block.
+    body:
+      useLandingBody && welcomeTextOf(landing.welcome_body!).trim() !== ""
+        ? welcomeTextOf(landing.welcome_body!)
+        : V183_WELCOME_BLOCK,
     keepEmptyFrontmatter: false,
   });
 }

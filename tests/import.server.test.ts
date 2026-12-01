@@ -182,6 +182,16 @@ objects_intro: Browse the collection
     expect(result.welcome_body).toBeUndefined();
   });
 
+  it("reads a CRLF file with the stock block and the author's text", () => {
+    const block =
+      "{% assign lang = site.data.languages[site.telar_language] | default: site.data.languages.en %}\n\n" +
+      "{{ lang.index_page.welcome | default: site.data.languages.en.index_page.welcome | markdownify }}";
+    const content = `---\nlayout: index\nstories_heading: Our Stories\n---\n\n${block}\n\nOur words.\n`.replace(/\n/g, "\r\n");
+    const result = parseIndexMd(content);
+    expect(result.stories_heading).toBe("Our Stories");
+    expect(result.welcome_body).toBe("Our words.");
+  });
+
   it("returns empty object when no frontmatter delimiters", () => {
     const content = "Welcome to the site.\n\nThis is the body without frontmatter.";
     const result = parseIndexMd(content);
