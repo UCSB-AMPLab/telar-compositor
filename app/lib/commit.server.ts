@@ -16,7 +16,7 @@
  *   - getLatestWorkflowRun: fetch the most recently created run for a named workflow
  *   - getWorkflowRun: fetch one run by its id
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { getFileAtRef, graphqlGitHub, githubHeaders } from "~/lib/github.server";

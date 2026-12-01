@@ -10,7 +10,7 @@
  * path, the cascade-aware `deleteProjectCascade`, and the orphan-story
  * detection plus `.compositor-ignored` parsing.
  *
- * @version v1.5.5-beta
+ * @version v1.5.7-beta
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Papa from "papaparse";

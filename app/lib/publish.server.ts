@@ -19,7 +19,7 @@
  *
  * Called by the Publish route — no UI logic lives here.
  *
- * @version v1.5.6-beta
+ * @version v1.5.7-beta
  */
 
 import { glossarySheetOrder } from "~/lib/glossary-order.server";

@@ -5,7 +5,7 @@
  * Pure logic; BuildPhaseStatus is imported type-only so no server runtime is
  * pulled into the client bundle.
  *
- * @version v1.3.0-beta
+ * @version v1.5.7-beta
  */
 
 import type { BuildPhaseStatus } from "~/lib/commit.server";

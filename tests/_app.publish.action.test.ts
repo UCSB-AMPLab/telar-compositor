@@ -24,7 +24,7 @@
  * answers for, which is what lets a caller running two builds at once — the
  * repair's rebuild beside a publish — tell a late answer from the current one.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

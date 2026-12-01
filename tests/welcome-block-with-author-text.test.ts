@@ -3,7 +3,7 @@
  * text: import stores the text as the welcome body, the homepage
  * editor shows it, and a publish writes the text alone.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { describe, it, expect } from "vitest";

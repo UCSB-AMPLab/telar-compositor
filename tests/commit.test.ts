@@ -11,7 +11,7 @@
  * Everything here runs against a mocked global fetch, so the real request
  * shapes — URLs, headers, GraphQL bodies — are what the assertions see.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {

@@ -13,7 +13,7 @@
  * by call order (validation / publish / poll / repair), useIsConvenor → true,
  * useCollaborationContext stubbed inert.
  *
- * @version v1.5.0-beta
+ * @version v1.5.7-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
