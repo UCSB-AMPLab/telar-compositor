@@ -9,7 +9,7 @@
  * whose glossary page predates `title_key`, and reads back what was
  * committed: the page with the key added and the author's body intact.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import React from "react";
@@ -72,6 +72,7 @@ vi.mock("~/lib/active-project.server", () => {
   };
   return {
     resolveActiveProjectFromRequest: async () => resolved,
+    readLoaderSite: async () => ({ memberships: [], active: resolved, handoffSite: undefined }),
     // This harness renders the route directly, not the layout that mounts
     // PageSiteProvider, so the page's fetcher never attaches a siteId. Every
     // write submitted here comes from a form that showed this same project,

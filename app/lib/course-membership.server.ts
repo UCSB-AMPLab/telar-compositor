@@ -59,10 +59,11 @@
  * settled the outcome, and a Durable Object outage must not flip it. They are
  * reported rather than thrown so a caller can log what did not close.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { idList } from "~/lib/id-list.server";
 import { getDb } from "~/lib/db.server";
 import { projects, project_members, project_config, project_invites } from "~/db/schema";
 import { makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
@@ -169,8 +170,14 @@ export async function listCourseStaff(
   db: DbInstance,
   courseProjectId: number,
 ): Promise<number[]> {
+  const rows = await courseStaffQuery(db, courseProjectId);
+  return rows.map((r) => r.user_id);
+}
+
+/** The read behind `listCourseStaff`, for a caller's own batch. */
+export function courseStaffQuery(db: DbInstance, courseProjectId: number) {
   assertProjectId(courseProjectId, "courseProjectId");
-  const rows = await db
+  return db
     .select({ user_id: project_members.user_id })
     .from(project_members)
     .where(
@@ -179,7 +186,6 @@ export async function listCourseStaff(
         sql`${project_members.role} IN (${STAFF_ROLES})`,
       ),
     );
-  return rows.map((r) => r.user_id);
 }
 
 /**
@@ -197,20 +203,21 @@ export async function courseDisplayName(
   db: DbInstance,
   courseProjectId: number,
 ): Promise<string> {
-  const config = await db
-    .select({ title: project_config.title })
-    .from(project_config)
-    .where(eq(project_config.project_id, courseProjectId))
-    .limit(1);
-  const title = (config[0]?.title ?? "").trim();
-  if (title) return title;
+  return courseNamesOf(await courseNamesQuery(db, [courseProjectId])).get(courseProjectId) ?? "";
+}
 
-  const project = await db
-    .select({ repo: projects.github_repo_full_name })
+/** The read behind `courseDisplayName` for several courses, for a caller's own batch. */
+export function courseNamesQuery(db: DbInstance, courseProjectIds: readonly number[]) {
+  return db
+    .select({ id: projects.id, repo: projects.github_repo_full_name, title: project_config.title })
     .from(projects)
-    .where(eq(projects.id, courseProjectId))
-    .limit(1);
-  return project[0]?.repo ?? "";
+    .leftJoin(project_config, eq(project_config.project_id, projects.id))
+    .where(inArray(projects.id, idList(courseProjectIds)));
+}
+
+/** Each course's name by its id, from the rows of `courseNamesQuery`. */
+export function courseNamesOf(rows: Awaited<ReturnType<typeof courseNamesQuery>>): Map<number, string> {
+  return new Map(rows.map((r) => [r.id, (r.title ?? "").trim() || r.repo]));
 }
 
 /**
@@ -222,12 +229,17 @@ export async function listCourseChildren(
   db: DbInstance,
   courseProjectId: number,
 ): Promise<number[]> {
+  const rows = await courseChildIdsQuery(db, courseProjectId);
+  return rows.map((r) => r.id);
+}
+
+/** The read behind `listCourseChildren`, which a caller may also use as a subquery. */
+export function courseChildIdsQuery(db: DbInstance, courseProjectId: number) {
   assertProjectId(courseProjectId, "courseProjectId");
-  const rows = await db
+  return db
     .select({ id: projects.id })
     .from(projects)
     .where(eq(projects.parent_project_id, courseProjectId));
-  return rows.map((r) => r.id);
 }
 
 // ---------------------------------------------------------------------------

@@ -25,7 +25,7 @@
  * before it reads D1;
  * `insert-pending-objects` is the modal's retry of one record.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { and, asc, eq } from "drizzle-orm";
@@ -38,7 +38,7 @@ import type { Route } from "./+types/_app.objects";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { projects, objects, project_config, project_members, users } from "~/db/schema";
-import { resolveActiveProjectFromRequest, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolveActiveProjectFromRequest, siteChangedAnswer } from "~/lib/active-project.server";
 import { gatePageSite } from "~/lib/page-site-gate.server";
 import { setObjectFeatured } from "~/lib/object-featured.server";
 import { useSiteFetcher } from "~/lib/page-site";
@@ -53,17 +53,18 @@ import type { RegistrationResult } from "~/lib/register-objects.server";
 import {
   commitUnderRecord,
   completePendingObjectOps,
-  countPendingObjectOps,
   finishRecordedRegistration,
   ObjectsSheetChanged,
   pendingObjectOpIdOf,
+  pendingObjectOpIdsQuery,
   prepareObjectsCommit,
   prepareRegistrationRecord,
   readObjectsSheetAt,
   readPendingObjectOp,
 } from "~/lib/pending-object-ops.server";
 import { repairSiteConfig } from "~/lib/config-repair.server";
-import { compareSheetOrder, getObjectStepCounts, objectsSheetOrder } from "~/lib/objects.server";
+import { compareSheetOrder, objectStepCountQuery, objectsSheetOrder } from "~/lib/objects.server";
+import { tallyStepObjects } from "~/lib/object-step-counts";
 import { configFrameworkVersion, configSiteBase, sharedSiteIds } from "~/lib/object-id";
 import { readyTilesForProject } from "~/lib/tile-readiness.server";
 import { requestObjectEnrichment } from "~/lib/object-enrichment.server";
@@ -171,7 +172,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     // No active project — send to onboarding (which creates one). Must NOT
     // bounce to /dashboard: that route now redirects to /objects, which would
@@ -180,41 +181,47 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   }
   const { project: activeProject, userRole } = resolved;
 
-  // Fetch all objects ordered by title ASC — matches the published Telar
-  // objects index (objects-index.html sorts by title), so the manager list
-  // and the live site agree. Objects are not reorderable; there is no order
-  // field to sort by.
-  const projectObjects = await db
-    .select()
-    .from(objects)
-    .where(eq(objects.project_id, activeProject.id))
-    .orderBy(asc(objects.title));
-
-  // Team members for the delete confirmation contributor warning.
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: users.github_name,
-      login: users.github_login,
-      contributions: project_members.contributions,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, activeProject.id));
+  const [projectObjects, memberRows, [config], stepObjectRows, pendingOps] = await db.batch([
+    // Objects ordered by title ASC — matches the published Telar objects
+    // index (objects-index.html sorts by title), so the manager list and the
+    // live site agree. Objects are not reorderable; there is no order field
+    // to sort by.
+    db
+      .select()
+      .from(objects)
+      .where(eq(objects.project_id, activeProject.id))
+      .orderBy(asc(objects.title)),
+    // Team members for the delete confirmation contributor warning.
+    db
+      .select({
+        userId: project_members.user_id,
+        name: users.github_name,
+        login: users.github_login,
+        contributions: project_members.contributions,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, activeProject.id)),
+    // Project config: the site base for self-hosted thumbnail URLs, and the
+    // framework version that decides the id the site gives each object.
+    db
+      .select()
+      .from(project_config)
+      .where(eq(project_config.project_id, activeProject.id))
+      .limit(1),
+    // Step references per object_id, scoped to the active project (a global
+    // count would inflate shared seeded slugs like `telar-placeholder`).
+    objectStepCountQuery(db, activeProject.id),
+    // The operations the page asks to be completed
+    // (`complete-pending-objects`); the loader only counts them.
+    pendingObjectOpIdsQuery(db, activeProject.id),
+  ]);
 
   const members = memberRows.map((m) => ({
     userId: m.userId,
     name: m.name || m.login,
     contributions: m.contributions ? JSON.parse(m.contributions) : null,
   }));
-
-  // Project config: the site base for self-hosted thumbnail URLs, and the
-  // framework version that decides the id the site gives each object.
-  const [config] = await db
-    .select()
-    .from(project_config)
-    .where(eq(project_config.project_id, activeProject.id))
-    .limit(1);
   const frameworkVersion = configFrameworkVersion(config);
 
   // The loader reads no manifest. External IIIF objects are filled from theirs
@@ -226,15 +233,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // the row the site shows where two share its id.
   const inSheetOrder = [...projectObjects].sort(compareSheetOrder);
 
-  // Count step references per object_id, scoped to the active project (a
-  // global count would inflate shared seeded slugs like `telar-placeholder`).
-  const objectStepCounts = await getObjectStepCounts(db, activeProject.id, inSheetOrder, frameworkVersion);
+  const objectStepCounts = tallyStepObjects(
+    stepObjectRows.map((row) => ({ value: row.object_id, count: row.count })),
+    inSheetOrder,
+    frameworkVersion,
+  );
 
   const siteBaseUrl = configSiteBase(config);
 
-  // The page asks for these to be completed (`complete-pending-objects`); the
-  // loader only counts them.
-  const pendingObjectOps = await countPendingObjectOps(db, activeProject.id);
+  const pendingObjectOps = pendingOps.length;
 
   return {
     project: activeProject,

@@ -8,7 +8,7 @@
  * completes. Every member can open it. A convenor adds, reissues and
  * withdraws on other rows; a member accepts their own invitation.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { useEffect } from "react";
 import { useFetcher, useRevalidator } from "react-router";
@@ -18,8 +18,8 @@ import type { Route } from "./+types/_app.team";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { getUserRole, requireOwner } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
-import { loadTeamRoster } from "~/lib/team-roster.server";
+import { readLoaderSite, resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { teamRosterReads } from "~/lib/team-roster.server";
 import { acceptOwnTeamInvitation, runConvenorTeamAction } from "~/lib/team-actions.server";
 import type { ConvenorIntent } from "~/lib/team-actions.server";
 import { teamRowActions } from "~/lib/repo-access";
@@ -35,14 +35,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   if (!user) throw new Response("Unauthorized", { status: 401 });
 
   const env = context.cloudflare.env as Env;
-  const active = await resolveActiveProjectFromRequest(request, env, user.id);
+  const active = (await readLoaderSite(context, request, env, user.id)).active;
   if (!active) throw new Response("Not Found", { status: 404 });
 
+  // The active site is one the caller holds a membership on, and its role is
+  // the caller's role there.
   const db = getDb(env.DB);
-  const role = await getUserRole(db, active.project.id, user.id);
-  if (role === null) throw new Response("Forbidden", { status: 403 });
-  const roster = await loadTeamRoster(db, active.project.id);
-  return { ...roster, viewer: { userId: user.id, convenor: role === "convenor" } };
+  const { reads, finish } = teamRosterReads(db, active.project.id);
+  const [memberRows, inviteRows] = await db.batch(reads);
+  const roster = finish(memberRows, inviteRows);
+  return { ...roster, viewer: { userId: user.id, convenor: active.userRole === "convenor" } };
 }
 
 const CONVENOR_INTENTS: readonly string[] = ["add", "reissue", "revoke"] satisfies ConvenorIntent[];

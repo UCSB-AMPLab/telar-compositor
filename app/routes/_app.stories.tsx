@@ -18,7 +18,7 @@
  * from the Y.Array so remote collaborators' changes appear in real
  * time; it falls back to loader data during SSR or pre-connection.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { and, asc, count, eq, gt } from "drizzle-orm";
@@ -38,7 +38,7 @@ import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { keyFor } from "~/lib/item-key";
 import { stories, steps, project_members, users } from "~/db/schema";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import { gatePageSite } from "~/lib/page-site-gate.server";
 import { requireProjectMember } from "~/lib/membership.server";
 import { useSiteFetcher } from "~/lib/page-site";
@@ -82,30 +82,41 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     return redirect("/dashboard");
   }
   const { project: activeProject, userRole } = resolved;
 
-  // Fetch stories ordered by `order` ASC
-  const projectStories = await db
-    .select()
-    .from(stories)
-    .where(eq(stories.project_id, activeProject.id))
-    .orderBy(asc(stories.order));
-
-  // Fetch team members (for delete-confirmation contributor warning)
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: users.github_name,
-      login: users.github_login,
-      contributions: project_members.contributions,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, activeProject.id));
+  const [projectStories, memberRows, stepCountRows] = await db.batch([
+    // Stories ordered by `order` ASC
+    db
+      .select()
+      .from(stories)
+      .where(eq(stories.project_id, activeProject.id))
+      .orderBy(asc(stories.order)),
+    // Team members (for delete-confirmation contributor warning)
+    db
+      .select({
+        userId: project_members.user_id,
+        name: users.github_name,
+        login: users.github_login,
+        contributions: project_members.contributions,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, activeProject.id)),
+    // Step counts per story: only content steps (step_number > 0), excluding
+    // the title card row. `steps` carries no project_id, so scope to the
+    // active project by joining through `stories` — otherwise this aggregates
+    // every project's steps.
+    db
+      .select({ story_id: steps.story_id, count: count() })
+      .from(steps)
+      .innerJoin(stories, eq(steps.story_id, stories.id))
+      .where(and(eq(stories.project_id, activeProject.id), gt(steps.step_number, 0)))
+      .groupBy(steps.story_id),
+  ]);
 
   const members = memberRows.map((m) => ({
     userId: m.userId,
@@ -115,17 +126,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     // and 500 the whole page. Fall back to null, as the publish loader does.
     contributions: parseContributions(m.contributions),
   }));
-
-  // Step counts per story
-  // Count only content steps (step_number > 0), excluding the title card row.
-  // `steps` carries no project_id, so scope to the active project by joining
-  // through `stories` — otherwise this aggregates every project's steps.
-  const stepCountRows = await db
-    .select({ story_id: steps.story_id, count: count() })
-    .from(steps)
-    .innerJoin(stories, eq(steps.story_id, stories.id))
-    .where(and(eq(stories.project_id, activeProject.id), gt(steps.step_number, 0)))
-    .groupBy(steps.story_id);
 
   const storyStepCounts: Record<number, number> = {};
   for (const row of stepCountRows) {

@@ -28,7 +28,7 @@
  * action (`selectStepIn`, `useLayerPanels`), never inside the one-shot
  * `deepLinkConsumedRef` mount read.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -40,7 +40,7 @@ import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { stories, story_previous_ids, steps, layers, objects, project_config, project_members, users as usersTable } from "~/db/schema";
 import { requireProjectMember } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import { readPanelPreviewConfig } from "~/lib/panel-preview-config.server";
 import { readGlossaryKinds } from "~/lib/glossary-kinds.server";
 import { saveRefusalOf } from "~/lib/save-refusal.server";
@@ -117,22 +117,79 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const db = getDb(env.DB);
 
   // Read activeProjectId from session, fall back to first project
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) throw redirect("/dashboard");
   const { project: activeProject, userRole } = resolved;
   const activeProjectId = activeProject.id;
 
-  // Fetch story by story_id slug (URL param is slug, not D1 integer id)
-  const storyRows = await db
-    .select()
+  // The story by its slug (the URL param is the slug, not the D1 integer id),
+  // its steps and their layers, and the site's objects, config and members,
+  // in one round trip. The steps and layers are found through the story's row
+  // inside the statement, so they need not wait for it.
+  const storyRow = db
+    .select({ id: stories.id })
     .from(stories)
-    .where(
-      and(
-        eq(stories.project_id, Number(activeProjectId)),
-        eq(stories.story_id, params.storyId)
-      )
-    )
+    .where(and(eq(stories.project_id, activeProjectId), eq(stories.story_id, params.storyId)))
     .limit(1);
+  const [storyRows, storySteps, storyLayers, projectObjects, configRows, memberRows] = await db.batch([
+    db
+      .select()
+      .from(stories)
+      .where(
+        and(
+          eq(stories.project_id, Number(activeProjectId)),
+          eq(stories.story_id, params.storyId)
+        )
+      )
+      .limit(1),
+    db
+      .select()
+      .from(steps)
+      .where(inArray(steps.story_id, storyRow))
+      .orderBy(steps.step_number),
+    db
+      .select()
+      .from(layers)
+      .where(inArray(layers.step_id, db.select({ id: steps.id }).from(steps).where(inArray(steps.story_id, storyRow)))),
+    // The site's objects for the object picker, in the order a publish writes
+    // them to objects.csv, which decides the row a step shows where two share
+    // the site's id (`resolveStepObject`).
+    db
+      .select({
+        object_id: objects.object_id,
+        title: objects.title,
+        thumbnail: objects.thumbnail,
+        image_available: objects.image_available,
+        source_url: objects.source_url,
+        alt_text: objects.alt_text,
+      })
+      .from(objects)
+      .where(eq(objects.project_id, Number(activeProjectId)))
+      .orderBy(objectsSheetOrder()),
+    // Project config for IIIF URL construction (self-hosted objects).
+    db
+      .select({
+        url: project_config.url,
+        baseurl: project_config.baseurl,
+        lang: project_config.lang,
+        telar_version: project_config.telar_version,
+        glossary_kinds_json: project_config.glossary_kinds_json,
+      })
+      .from(project_config)
+      .where(eq(project_config.project_id, Number(activeProjectId)))
+      .limit(1),
+    // Team members for delete-confirmation contributor warnings
+    db
+      .select({
+        userId: project_members.user_id,
+        name: usersTable.github_name,
+        login: usersTable.github_login,
+        contributions: project_members.contributions,
+      })
+      .from(project_members)
+      .innerJoin(usersTable, eq(project_members.user_id, usersTable.id))
+      .where(eq(project_members.project_id, Number(activeProjectId))),
+  ]);
 
   if (storyRows.length === 0) {
     const renamedTo = await currentIdOfStoryThatHeld(db, Number(activeProjectId), params.storyId);
@@ -141,67 +198,9 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   }
   const story = storyRows[0];
 
-  // Fetch steps ordered by step_number
-  const storySteps = await db
-    .select()
-    .from(steps)
-    .where(eq(steps.story_id, story.id))
-    .orderBy(steps.step_number);
-
-  // Fetch layers for all steps in one query
-  const stepIds = storySteps.map((s) => s.id);
-  const storyLayers =
-    stepIds.length > 0
-      ? await db
-          .select()
-          .from(layers)
-          .where(inArray(layers.step_id, stepIds))
-      : [];
-
-  // Fetch project objects for the object picker, in the order a publish
-  // writes them to objects.csv, which decides the row a step shows where two
-  // share the site's id (`resolveStepObject`).
-  const projectObjects = await db
-    .select({
-      object_id: objects.object_id,
-      title: objects.title,
-      thumbnail: objects.thumbnail,
-      image_available: objects.image_available,
-      source_url: objects.source_url,
-      alt_text: objects.alt_text,
-    })
-    .from(objects)
-    .where(eq(objects.project_id, Number(activeProjectId)))
-    .orderBy(objectsSheetOrder());
-
-  // Fetch project config for IIIF URL construction (self-hosted objects).
-  const configRows = await db
-    .select({
-      url: project_config.url,
-      baseurl: project_config.baseurl,
-      lang: project_config.lang,
-      telar_version: project_config.telar_version,
-      glossary_kinds_json: project_config.glossary_kinds_json,
-    })
-    .from(project_config)
-    .where(eq(project_config.project_id, Number(activeProjectId)))
-    .limit(1);
-
   const siteBaseUrl = configRows[0]?.url
     ? `${configRows[0].url}${configRows[0].baseurl ?? ""}`
     : null;
-
-  // Fetch team members for delete-confirmation contributor warnings
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: usersTable.github_name,
-      login: usersTable.github_login,
-      contributions: project_members.contributions,
-    })
-    .from(project_members)
-    .innerJoin(usersTable, eq(project_members.user_id, usersTable.id))
-    .where(eq(project_members.project_id, Number(activeProjectId)));
 
   const members = memberRows.map((m) => ({
     userId: m.userId,

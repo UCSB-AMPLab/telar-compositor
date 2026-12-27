@@ -15,7 +15,7 @@
  * Both derivations MUST NOT introduce a new DB query — the existing
  * projectRows call is the single source of truth.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -26,21 +26,35 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getUserProjectsWithStatsMock: vi.fn(),
+  /** The caller's memberships, which the loaders of a request share. */
+  memberships: [] as unknown[],
   listUserInstallationsMock: vi.fn(async () => ({ installations: [] })),
   getLocaleMock: vi.fn(async () => "en"),
   decryptMock: vi.fn(async () => "token"),
-  courseDisplayNameMock: vi.fn(async (_db: unknown, id: number) => `Course ${id}`),
+  courseNamesQueryMock: vi.fn((_db: unknown, _ids: number[]) => []),
 }));
 
 vi.mock("~/lib/course-membership.server", async (importActual) => ({
   ...(await importActual<typeof import("~/lib/course-membership.server")>()),
-  courseDisplayName: mocks.courseDisplayNameMock,
+  // The read is stood in for: the names answer for the ids it was asked for.
+  courseNamesQuery: mocks.courseNamesQueryMock,
+  courseNamesOf: () =>
+    new Map(mocks.courseNamesQueryMock.mock.calls.at(-1)![1].map((id) => [id, `Course ${id}`])),
+}));
+
+vi.mock("~/lib/active-project.server", () => ({
+  readLoaderSite: async () => ({ memberships: mocks.memberships, active: null, handoffSite: undefined }),
 }));
 
 vi.mock("~/lib/membership.server", () => ({
   PRESENCE_PALETTE: ["#E47A6F"],
   setUserPresenceColor: vi.fn(),
-  getUserProjectsWithStats: mocks.getUserProjectsWithStatsMock,
+  // The ribbon's own reads are stood in for: `finish` answers what the test
+  // queued as the list.
+  projectStatsReads: (db: unknown, userId: number, base: unknown) => ({
+    reads: [],
+    finish: () => mocks.getUserProjectsWithStatsMock(db, userId, base),
+  }),
   // The real predicate: the mock stands in for the queries, not for the
   // rule about which rows list.
   listableProjects: (rows: Array<{ userRole: string; parent_project_id: number | null }>) =>
@@ -66,10 +80,11 @@ vi.mock("~/lib/import.server", () => ({
 }));
 
 vi.mock("~/lib/db.server", () => ({
-  // The loader's only direct db call is `db.select(...).from(project_members)
-  // .where(...).limit(1)` for the presence colour. We chain a minimal
-  // builder that resolves to [] so currentPresenceColor falls back to null.
+  // The loader's only direct query is `db.select(...).from(project_members)
+  // .where(...).limit(1)` for the presence colour, sent in a batch whose first
+  // answer is its rows: [] so currentPresenceColor falls back to null.
   getDb: vi.fn(() => ({
+    batch: vi.fn(async () => [[], []]),
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
@@ -120,13 +135,19 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+/** What the loader finds for the caller: the memberships, and the list the ribbon's reads add up to. */
+function queueProjects(rows: unknown[]) {
+  mocks.memberships = rows;
+  mocks.getUserProjectsWithStatsMock.mockReturnValue(rows);
+}
+
 // ---------------------------------------------------------------------------
 // convenedProjects + collaboratorCount derivations
 // ---------------------------------------------------------------------------
 
 describe("/account loader — delete-account derivations", () => {
   it("empty projectRows → convenedProjects=[], collaboratorCount=0", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([]);
+    queueProjects([]);
     const ctx = makeContext({ userId: 7 });
 
     const data = await (loader as unknown as (a: unknown) => Promise<{
@@ -136,7 +157,6 @@ describe("/account loader — delete-account derivations", () => {
 
     expect(data.convenedProjects).toEqual([]);
     expect(data.collaboratorCount).toBe(0);
-    expect(mocks.getUserProjectsWithStatsMock).toHaveBeenCalledTimes(1);
   });
 
   it("mixed roles + collaborator_count → convenedProjects filters to collab-only convener rows; collaboratorCount=2", async () => {
@@ -144,7 +164,7 @@ describe("/account loader — delete-account derivations", () => {
     // that have collaborators (orphaning hazard). Solo convener projects
     // are excluded from convenedProjects and counted separately as
     // soloConvenedCount.
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 1,
         github_repo_full_name: "alice/site-one",
@@ -202,7 +222,7 @@ describe("/account loader — delete-account derivations", () => {
   });
 
   it("convenedProjects items contain ONLY {id, title} keys (narrow payload)", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 42,
         github_repo_full_name: "owner/repo",
@@ -230,7 +250,7 @@ describe("/account loader — delete-account derivations", () => {
   // -------------------------------------------------------------------------
 
   it("(a): mix of solo + collab convener projects — convenedProjects filtered to collab-bearing; soloConvenedCount = N", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 1,
         github_repo_full_name: "alice/with-collabs",
@@ -274,7 +294,7 @@ describe("/account loader — delete-account derivations", () => {
   });
 
   it("(b): only solo convener projects — convenedProjects = []; soloConvenedCount > 0", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 10,
         github_repo_full_name: "alice/solo-a",
@@ -310,7 +330,7 @@ describe("/account loader — delete-account derivations", () => {
   // -------------------------------------------------------------------------
 
   it("an instructor-role project (userRole='instructor') does not inflate collaboratorCount", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 1,
         github_repo_full_name: "alice/collab-site",
@@ -341,7 +361,7 @@ describe("/account loader — delete-account derivations", () => {
   });
 
   it("(c): no convener projects (collaborator-only or empty) — soloConvenedCount = 0", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 20,
         github_repo_full_name: "bob/team-a",
@@ -372,7 +392,7 @@ describe("/account loader — delete-account derivations", () => {
 
 describe("/account loader — removeProjectId derivation", () => {
   it("?remove=7 matching an owned row yields removeProjectId: 7", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 7,
         github_repo_full_name: "alice/site-a",
@@ -391,7 +411,7 @@ describe("/account loader — removeProjectId derivation", () => {
   });
 
   it("?remove=<id not among the user's rows> yields removeProjectId: null", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 7,
         github_repo_full_name: "alice/site-a",
@@ -410,7 +430,7 @@ describe("/account loader — removeProjectId derivation", () => {
   });
 
   it("garbage ?remove= value yields removeProjectId: null", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       {
         id: 7,
         github_repo_full_name: "alice/site-a",
@@ -429,7 +449,7 @@ describe("/account loader — removeProjectId derivation", () => {
   });
 
   it("no ?remove= param yields removeProjectId: null", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([]);
+    queueProjects([]);
     const ctx = makeContext({ userId: 7 });
 
     const data = await (loader as unknown as (a: unknown) => Promise<{
@@ -442,7 +462,7 @@ describe("/account loader — removeProjectId derivation", () => {
 
 describe("/account loader — course marker", () => {
   it("names the course of a site enrolled in one, once per course, and leaves other sites unmarked", async () => {
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    queueProjects([
       { id: 1, github_repo_full_name: "org/group-a", userRole: "convenor", last_edited_at: null, collaborator_count: 0, parent_project_id: 9 },
       { id: 2, github_repo_full_name: "org/group-b", userRole: "convenor", last_edited_at: null, collaborator_count: 0, parent_project_id: 9 },
       { id: 3, github_repo_full_name: "org/own", userRole: "convenor", last_edited_at: null, collaborator_count: 0, parent_project_id: null },
@@ -452,6 +472,7 @@ describe("/account loader — course marker", () => {
     }>)({ request: makeGetRequest(), context: makeContext({ userId: 7 }) });
 
     expect(data.projects.map((p) => [p.id, p.courseName])).toEqual([[1, "Course 9"], [2, "Course 9"], [3, null]]);
-    expect(mocks.courseDisplayNameMock).toHaveBeenCalledTimes(1);
+    expect(mocks.courseNamesQueryMock).toHaveBeenCalledTimes(1);
+    expect(mocks.courseNamesQueryMock.mock.calls[0][1]).toEqual([9]);
   });
 });

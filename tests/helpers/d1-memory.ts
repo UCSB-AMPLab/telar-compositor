@@ -20,7 +20,7 @@
  * select order — a query selecting two columns of the same name would
  * collide, so joins that alias duplicate names are outside this shim.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -131,6 +131,18 @@ function meta(changes: number, lastRowId: number) {
   };
 }
 
+/**
+ * D1 answers a batch with each row as an object, so two selected columns of one
+ * name leave a single value and drizzle reads every later column one place off.
+ * A batched join has to alias them; this refuses one that does not.
+ */
+function refuseRepeatedColumns(names: string[], sql: string): void {
+  const repeated = names.find((name, i) => names.indexOf(name) !== i);
+  if (repeated !== undefined) {
+    throw new Error(`Batched SELECT returns two columns named "${repeated}": ${sql}`);
+  }
+}
+
 class MemoryStatement {
   constructor(
     private readonly db: DatabaseSync,
@@ -145,6 +157,10 @@ class MemoryStatement {
   }
 
   private checkCount() {
+    // D1 takes at most 100 bound values in a statement; node:sqlite takes more.
+    if (this.params.length > 100) {
+      throw new Error("D1_ERROR: too many SQL variables: SQLITE_ERROR");
+    }
     if (this.params.length !== parameterCount(this.sql)) {
       throw new Error("D1_ERROR: Wrong number of parameter bindings for SQL query.");
     }
@@ -172,6 +188,11 @@ class MemoryStatement {
   }
 
   async run() {
+    return this.runNow();
+  }
+
+  /** `run` without yielding, so a batch holds the one connection from BEGIN to COMMIT. */
+  runNow() {
     this.checkCount();
     const stmt = this.db.prepare(this.sql);
     // D1 answers a statement with a RETURNING clause with its rows even
@@ -181,6 +202,12 @@ class MemoryStatement {
     if (/\breturning\b/i.test(this.sql)) {
       const results = stmt.all(...this.params) as Array<Record<string, unknown>>;
       return { success: true, results, meta: meta(results.length, 0) };
+    }
+    // A batched SELECT is answered with its rows too.
+    if (/^\s*(select|with)\b/i.test(this.sql)) {
+      refuseRepeatedColumns(stmt.columns().map((c) => c.name), this.sql);
+      const results = stmt.all(...this.params) as Array<Record<string, unknown>>;
+      return { success: true, results, meta: meta(0, 0) };
     }
     const result = stmt.run(...this.params);
     return {
@@ -229,7 +256,7 @@ export function createMemoryD1(): MemoryD1 {
       const out: unknown[] = [];
       db.exec("BEGIN");
       try {
-        for (const statement of statements) out.push(await statement.run());
+        for (const statement of statements) out.push(statement.runNow());
         db.exec("COMMIT");
       } catch (err) {
         // The original error is what the caller reconciles against, so the

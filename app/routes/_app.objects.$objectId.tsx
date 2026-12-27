@@ -5,7 +5,7 @@
  * Constructs manifest URLs from project config (url + baseurl) for self-hosted
  * objects, or uses source_url directly for external IIIF objects.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { eq, and } from "drizzle-orm";
@@ -20,7 +20,7 @@ import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { readSiteTelarVersion } from "~/lib/site-version.server";
 import { objects, project_config, projects, steps, stories } from "~/db/schema";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import { gatePageSite } from "~/lib/page-site-gate.server";
 import { setObjectFeatured } from "~/lib/object-featured.server";
 import { getUserRole } from "~/lib/membership.server";
@@ -71,30 +71,51 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
   const db = getDb(env.DB);
 
   // Get active project
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) throw redirect("/onboarding");
   const { project: activeProject, userRole } = resolved;
 
-  // Fetch the object
-  const [object] = await db
-    .select()
-    .from(objects)
-    .where(
-      and(
-        eq(objects.project_id, activeProject.id),
-        eq(objects.object_id, params.objectId)
+  const [objectRows, configRows, projectObjectIds, candidateSteps] = await db.batch([
+    db
+      .select()
+      .from(objects)
+      .where(
+        and(
+          eq(objects.project_id, activeProject.id),
+          eq(objects.object_id, params.objectId)
+        )
       )
-    )
-    .limit(1);
+      .limit(1),
+    // Project config for the site URL
+    db
+      .select()
+      .from(project_config)
+      .where(eq(project_config.project_id, activeProject.id))
+      .limit(1),
+    // The steps the site shows this object for: each step's `object` matched
+    // against every object of the project as the framework matches it, so a
+    // step naming `map` is a use of `map.jpg`. In objects.csv order, which
+    // decides the row a step shows where two share the site's id.
+    db
+      .select({ object_id: objects.object_id })
+      .from(objects)
+      .where(eq(objects.project_id, activeProject.id))
+      .orderBy(objectsSheetOrder()),
+    db
+      .select({
+        story_id: steps.story_id,
+        step_number: steps.step_number,
+        object_id: steps.object_id,
+        story_title: stories.title,
+      })
+      .from(steps)
+      .innerJoin(stories, eq(steps.story_id, stories.id))
+      .where(eq(stories.project_id, activeProject.id)),
+  ]);
 
+  const [object] = objectRows;
   if (!object) throw new Response("Not found", { status: 404 });
-
-  // Fetch project config for site URL
-  const [config] = await db
-    .select()
-    .from(project_config)
-    .where(eq(project_config.project_id, activeProject.id))
-    .limit(1);
+  const [config] = configRows;
 
   // Construct IIIF URLs — skip for video/audio objects (they don't have tiles)
   const loaderMediaType = detectMediaType(object.source_url, object.object_id);
@@ -112,26 +133,6 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     ({ manifestUrl, infoJsonUrl } = iiifUrlsFor(object, siteBase, frameworkVersion));
   }
 
-  // The steps the site shows this object for: each step's `object` matched
-  // against every object of the project as the framework matches it, so a
-  // step naming `map` is a use of `map.jpg`. In objects.csv order, which
-  // decides the row a step shows where two share the site's id.
-  const [projectObjectIds, candidateSteps] = await Promise.all([
-    db
-      .select({ object_id: objects.object_id })
-      .from(objects)
-      .where(eq(objects.project_id, activeProject.id))
-      .orderBy(objectsSheetOrder()),
-    db
-      .select({
-        story_id: steps.story_id,
-        step_number: steps.step_number,
-        object_id: steps.object_id,
-      })
-      .from(steps)
-      .innerJoin(stories, eq(steps.story_id, stories.id))
-      .where(eq(stories.project_id, activeProject.id)),
-  ]);
   const showsFor = stepObjectResolver(projectObjectIds, frameworkVersion);
   const stepRefs = candidateSteps.filter((s) => showsFor(s.object_id)?.object_id === object.object_id);
   const rename = objectRenameFacts(
@@ -140,18 +141,10 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     candidateSteps.map((s) => s.object_id),
   );
 
-  const storyIds = [...new Set(stepRefs.map((r) => r.story_id))];
-  let storyTitles: Record<number, string | null> = {};
-  if (storyIds.length > 0) {
-    const storyRows = await db
-      .select({ id: stories.id, title: stories.title })
-      .from(stories)
-      .where(eq(stories.project_id, activeProject.id));
-    storyTitles = Object.fromEntries(storyRows.map((s) => [s.id, s.title]));
-  }
+  const storyTitles = new Map(candidateSteps.map((s) => [s.story_id, s.story_title]));
 
   const usedInStories = stepRefs.map((ref) => ({
-    storyTitle: storyTitles[ref.story_id] ?? null,
+    storyTitle: storyTitles.get(ref.story_id) ?? null,
     stepNumber: ref.step_number,
   }));
 

@@ -24,7 +24,7 @@
  *   and not `headDiverged`, one recorded against an earlier head has lapsed,
  *   and no recorded head is the first publish.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => ({
   // membership / session / crypto
   getUserProjectsMock: vi.fn(async () => [] as unknown[]),
   getUserRoleMock: vi.fn(async (): Promise<string | null> => "convenor"),
-  getPresenceColorMock: vi.fn(async () => "#E47A6F"),
+  assignPresenceColorMock: vi.fn(async () => "#E47A6F"),
   resolveActiveProjectMock: vi.fn(async () => null as unknown),
   decryptMock: vi.fn(async () => "decrypted-token"),
   getSessionMock: vi.fn(async () => ({ get: () => 1 })),
@@ -69,8 +69,19 @@ vi.mock("~/lib/upgrade.server", async (importActual) => {
 vi.mock("~/lib/membership.server", () => ({
   getUserProjects: mocks.getUserProjectsMock,
   getUserRole: mocks.getUserRoleMock,
-  getPresenceColor: mocks.getPresenceColorMock,
   resolveActiveProject: mocks.resolveActiveProjectMock,
+  assignPresenceColor: mocks.assignPresenceColorMock,
+  // The project row the fake database holds, under the role and site the
+  // membership list names.
+  activeProjectOf: async (
+    _db: unknown,
+    memberships: Array<{ id: number; userRole: string }>,
+    siteId: number | undefined,
+  ) => {
+    if (memberships.length === 0) return null;
+    const active = memberships.find((p) => p.id === Number(siteId)) ?? memberships[0];
+    return { project: rowsByTable.projects?.[0], userRole: active.userRole };
+  },
   // The real predicate: the mock stands in for the queries, not for the
   // rule about which rows list.
   listableProjects: (rows: Array<{ userRole: string; parent_project_id: number | null }>) =>
@@ -133,6 +144,7 @@ vi.mock("~/lib/db.server", () => {
     getDb: vi.fn(() => ({
       select: vi.fn(() => makeSelectBuilder()),
       update: vi.fn(() => makeUpdateBuilder()),
+      batch: vi.fn(async (queries: unknown[]) => Promise.all(queries)),
     })),
   };
 });

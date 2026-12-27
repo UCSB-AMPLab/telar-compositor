@@ -8,7 +8,7 @@
  *
  * D1 is the repository's migration chain in memory.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -38,6 +38,7 @@ vi.mock("~/middleware/auth.server", () => ({ userContext: Symbol("userContext") 
 vi.mock("~/lib/db.server", () => ({ getDb: () => drizzle(asD1(memory), { schema }) }));
 vi.mock("~/lib/active-project.server", () => ({
   resolveActiveProjectFromRequest: vi.fn(),
+  readLoaderSite: vi.fn(),
   siteChangedAnswer: vi.fn(),
 }));
 vi.mock("~/lib/crypto.server", () => ({ decrypt: vi.fn(async () => "user-token") }));
@@ -66,7 +67,7 @@ vi.mock("~/lib/github-status.server", () => ({
 }));
 
 import { action, loader } from "~/routes/_app.objects";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { readLoaderSite, resolveActiveProjectFromRequest } from "~/lib/active-project.server";
 import { gatePageSite } from "~/lib/page-site-gate.server";
 
 function context() {
@@ -130,6 +131,11 @@ beforeEach(() => {
   vi.mocked(resolveActiveProjectFromRequest).mockResolvedValue({
     project: { id: PROJECT_ID, github_repo_full_name: "owner/repo", installation_id: 5 },
     userRole: "convenor",
+  } as never);
+  vi.mocked(readLoaderSite).mockResolvedValue({
+    memberships: [],
+    active: { project: { id: PROJECT_ID, github_repo_full_name: "owner/repo", installation_id: 5 }, userRole: "convenor" },
+    handoffSite: undefined,
   } as never);
   vi.mocked(gatePageSite).mockResolvedValue({
     refused: null,

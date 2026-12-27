@@ -15,7 +15,7 @@
  * once the user edits it. That lets the user create a new page
  * without immediately committing to a URL.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { asc, eq, and } from "drizzle-orm";
@@ -46,7 +46,7 @@ import type { Route } from "./+types/_app.pages";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_pages, project_members, users } from "~/db/schema";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { requireProjectMember } from "~/lib/membership.server";
 import { isSiteChanged } from "~/components/features/site-status/SiteChangedNotice";
 import { useSiteFetcher } from "~/lib/page-site";
@@ -74,7 +74,7 @@ import { navReconcileSignature, reconcileNavPageSlugs } from "~/lib/nav-reconcil
 import { findYMapByIdOrTempId, getYText, reorderNavArray, sanitizeNavArray } from "~/lib/yjs-helpers";
 import { HomepageEditor } from "~/components/features/pages/HomepageEditor";
 import { PagesSidebar, HOME_ROW_KEY, type PagesSidebarRow } from "~/components/features/pages/PagesSidebar";
-import { loadHomepageEditorData } from "~/lib/homepage-editor-data.server";
+import { homepageEditorReads } from "~/lib/homepage-editor-data.server";
 import { answerReadsWhenUnreachable, isUnreachableAnswer } from "~/lib/unreachable-write";
 import { useRetryWhileUnreachable } from "~/lib/use-retry-unreachable";
 
@@ -91,43 +91,42 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     throw redirect("/dashboard");
   }
   const { project: activeProject, userRole } = resolved;
 
-  const pages = await capturePagesOnLoad(
-    env,
-    user,
-    activeProject,
-    userRole,
-    await db
+  // The pinned Home sidebar row mounts the shared HomepageEditor in the
+  // right pane. Source its data here (same shape as the _app.homepage loader)
+  // so the landing editor is "reused AS-IS in-place" without a separate route.
+  const landing = homepageEditorReads(db, activeProject);
+  const [pageRows, memberRows, ...landingAnswers] = await db.batch([
+    db
       .select()
       .from(project_pages)
       .where(eq(project_pages.project_id, activeProject.id))
       .orderBy(asc(project_pages.order)),
-  );
+    db
+      .select({
+        userId: project_members.user_id,
+        name: users.github_name,
+        login: users.github_login,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, activeProject.id)),
+    ...landing.reads,
+  ]);
 
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: users.github_name,
-      login: users.github_login,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, activeProject.id));
+  const pages = await capturePagesOnLoad(env, user, activeProject, userRole, pageRows);
 
   const members = memberRows.map((m) => ({
     userId: m.userId,
     name: m.name || m.login,
   }));
 
-  // The pinned Home sidebar row mounts the shared HomepageEditor in the
-  // right pane. Source its data here (same shape as the _app.homepage loader)
-  // so the landing editor is "reused AS-IS in-place" without a separate route.
-  const landingData = await loadHomepageEditorData(db, activeProject);
+  const landingData = landing.finish(...(landingAnswers as Parameters<typeof landing.finish>));
 
   return {
     project: activeProject,

@@ -20,7 +20,7 @@
  * child convenor's alone: a collaborator must not attach the group's site to a
  * course or pull it out of one.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,7 +33,7 @@ import type { Route } from "./+types/_app.config";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_config, project_members, project_themes, projects } from "~/db/schema";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { reconcileSheetsFlagFromRepo } from "~/lib/sheets-reconcile.server";
 import { decrypt } from "~/lib/crypto.server";
 import { resolveProjectToken } from "~/lib/github-app.server";
@@ -46,6 +46,8 @@ import { redeemForSite } from "~/lib/join-codes.server";
 import {
   applyRedemptionSideEffects,
   courseDisplayName,
+  courseNamesOf,
+  courseNamesQuery,
   detachChildFromCourse,
 } from "~/lib/course-membership.server";
 import type { CourseJoinOutcome } from "~/lib/import.server";
@@ -196,7 +198,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     return {
       hasProject: false as const,
@@ -207,7 +209,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     };
   }
   const { project, userRole } = resolved;
-  const [configRows, themes] = await Promise.all([
+  // Absent on a course project: a course cannot join a course (§5), and a form
+  // whose only outcome is `not_a_site` is a trap rather than an offer. The
+  // course's id is deliberately not shipped — the leave action reads the
+  // parent link itself, so there is no id for a client to substitute.
+  const courseId = project.kind === "site" ? project.parent_project_id : null;
+  const [configRows, themes, courseRows] = await db.batch([
     db
       .select()
       .from(project_config)
@@ -221,6 +228,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       })
       .from(project_themes)
       .where(eq(project_themes.project_id, project.id)),
+    courseNamesQuery(db, courseId === null ? [] : [courseId]),
   ]);
 
   let config = configRows[0] ?? null;
@@ -261,17 +269,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     }
   }
 
-  // Absent on a course project: a course cannot join a course (§5), and a form
-  // whose only outcome is `not_a_site` is a trap rather than an offer. The
-  // course's id is deliberately not shipped — the leave action reads the
-  // parent link itself, so there is no id for a client to substitute.
   const course =
     project.kind === "site"
       ? {
-          courseName:
-            project.parent_project_id === null
-              ? null
-              : await courseDisplayName(db, project.parent_project_id),
+          courseName: courseId === null ? null : courseNamesOf(courseRows).get(courseId) ?? "",
         }
       : null;
 

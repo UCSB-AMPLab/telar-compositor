@@ -12,7 +12,7 @@
  * the `/objects` denied toast and empty-state hint, and the assertions that
  * the server gates stay in place.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
@@ -260,12 +260,11 @@ describe("server gates remain intact (security)", () => {
 
   it("gates the sidebar pending-invite loader query to convenors", () => {
     // Pending-invite rows are a convenor-only affordance; they must not ride
-    // down in a non-convenor's loader payload. The fetch + assignment sit
-    // inside a userRole === "convenor" check (default stays the empty array).
-    const gated =
-      /if \(userRole === "convenor"\) \{[\s\S]*?sidebarPendingInvites = inviteRows;[\s\S]*?\}/.test(
-        appSrc,
-      );
+    // down in a non-convenor's loader payload. The query is built only for a
+    // convenor, and the rows are read from the batch only when it was.
+    const gated = /const invitesQuery =\s*role === "convenor"\s*\?/.test(appSrc);
+    const readOnlyWhenBuilt = /\(invitesQuery \? answers\[4\] : \[\]\)/.test(appSrc);
     expect(gated).toBe(true);
+    expect(readOnlyWhenBuilt).toBe(true);
   });
 });

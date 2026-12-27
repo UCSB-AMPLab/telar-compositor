@@ -23,7 +23,7 @@
  * quick-create) are role-gated in the UI; the server-side gates remain
  * the real boundary.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { eq } from "drizzle-orm";
@@ -36,7 +36,7 @@ import type { Route } from "./+types/_app.glossary";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_members, project_config } from "~/db/schema";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { slugifyTermId } from "~/lib/slug";
 import { InlineTextField } from "~/components/ui/InlineTextField";
 import { MarkdownEditor } from "~/components/ui/MarkdownEditor";
@@ -81,27 +81,28 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     throw redirect("/dashboard");
   }
   const { project: activeProject, userRole } = resolved;
 
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-    })
-    .from(project_members)
-    .where(eq(project_members.project_id, activeProject.id));
-
-  // Published theme for the reader-preview pane. Mirrors the objects
-  // loader's project_config read; null when no config row / theme set, in which
-  // case the preview falls back to the neutral cream/charcoal token set.
-  const [config] = await db
-    .select()
-    .from(project_config)
-    .where(eq(project_config.project_id, activeProject.id))
-    .limit(1);
+  const [memberRows, [config]] = await db.batch([
+    db
+      .select({
+        userId: project_members.user_id,
+      })
+      .from(project_members)
+      .where(eq(project_members.project_id, activeProject.id)),
+    // Published theme for the reader-preview pane. Mirrors the objects
+    // loader's project_config read; null when no config row / theme set, in
+    // which case the preview falls back to the neutral cream/charcoal token set.
+    db
+      .select()
+      .from(project_config)
+      .where(eq(project_config.project_id, activeProject.id))
+      .limit(1),
+  ]);
 
   return {
     project: activeProject,

@@ -10,7 +10,7 @@
  * records. It is silent: a refused lease or a failure leaves the records for
  * the next publish, upload or visit. The role is checked on the server.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -31,7 +31,11 @@ vi.mock("~/lib/session.server", () => ({
     getSession: vi.fn(async () => ({ get: vi.fn(() => 42) })),
   })),
 }));
-vi.mock("~/lib/membership.server", () => ({ resolveActiveProject: vi.fn() }));
+vi.mock("~/lib/membership.server", () => ({
+  resolveActiveProject: vi.fn(),
+  getUserProjects: vi.fn(async () => []),
+  activeProjectOf: vi.fn(),
+}));
 vi.mock("~/lib/crypto.server", () => ({ decrypt: vi.fn(async () => "user-token") }));
 vi.mock("~/lib/github-app.server", () => ({ resolveProjectToken: vi.fn(async () => "inst-token") }));
 vi.mock("~/lib/freeze-lease.server", () => ({
@@ -53,7 +57,7 @@ vi.mock("~/lib/yjs-helpers", () => ({ findYMapById: vi.fn(), findYMapByIdOrTempI
 
 import { action, loader } from "~/routes/_app.objects";
 import { getDb } from "~/lib/db.server";
-import { resolveActiveProject } from "~/lib/membership.server";
+import { activeProjectOf, resolveActiveProject } from "~/lib/membership.server";
 import { controlFreezeLease } from "~/lib/freeze-lease.server";
 import { getFileAtRef } from "~/lib/github.server";
 import { markPendingObjectOpCommitted, preparePendingObjectOp } from "~/lib/pending-object-ops.server";
@@ -105,10 +109,12 @@ function context() {
 }
 
 function asRole(userRole: string) {
-  vi.mocked(resolveActiveProject).mockResolvedValue({
+  const resolved = {
     project: { id: PROJECT_ID, github_repo_full_name: "owner/repo", installation_id: 5 },
     userRole,
-  } as never);
+  } as never;
+  vi.mocked(resolveActiveProject).mockResolvedValue(resolved);
+  vi.mocked(activeProjectOf).mockResolvedValue(resolved);
 }
 
 async function complete(): Promise<Record<string, unknown>> {

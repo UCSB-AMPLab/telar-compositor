@@ -10,7 +10,7 @@
  *     a caller the role lookup answers nothing for redirects to
  *     /objects?denied=publish|upgrade
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -23,6 +23,21 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mocks = vi.hoisted(() => ({
   resolveActiveProject: vi.fn(),
   getUserRole: vi.fn(),
+  readLoaderSite: vi.fn(),
+}));
+
+/** What the loaders of a request share, for a site on which the caller holds `userRole`. */
+function loaderSite(userRole: string | null) {
+  return {
+    memberships: [],
+    active: { project: { id: 1, github_repo_full_name: "alice/site" }, userRole },
+    handoffSite: undefined,
+  };
+}
+
+vi.mock("~/lib/active-project.server", async (importActual) => ({
+  ...(await importActual<typeof import("~/lib/active-project.server")>()),
+  readLoaderSite: mocks.readLoaderSite,
 }));
 
 vi.mock("~/middleware/auth.server", () => ({
@@ -54,7 +69,6 @@ vi.mock("~/lib/membership.server", () => ({
   resolveActiveProject: mocks.resolveActiveProject,
   requireProjectMember: vi.fn(),
   getUserRole: mocks.getUserRole,
-  getPresenceColor: vi.fn(async () => null),
 }));
 
 function makeContext(userId: number | null) {
@@ -106,7 +120,7 @@ describe("home.tsx index redirect", () => {
 // ---------------------------------------------------------------------------
 describe("zero-project redirect guard (no /dashboard loop)", () => {
   it("/objects with no active project redirects to /onboarding, not /dashboard", async () => {
-    mocks.resolveActiveProject.mockResolvedValue(null);
+    mocks.readLoaderSite.mockResolvedValue({ memberships: [], active: null, handoffSite: undefined });
     const { loader } = await import("../app/routes/_app.objects");
     // The objects loader *returns* the redirect (others throw) — handle both.
     let res: Response | null = null;
@@ -149,10 +163,7 @@ describe("/homepage redirect", () => {
 // ---------------------------------------------------------------------------
 describe("gated-route guard", () => {
   it("does not redirect a collaborator on /publish", async () => {
-    mocks.getUserRole.mockResolvedValue("collaborator");
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite("collaborator"));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/publish"),
@@ -162,10 +173,7 @@ describe("gated-route guard", () => {
   });
 
   it("does not redirect a collaborator on /upgrade", async () => {
-    mocks.getUserRole.mockResolvedValue("collaborator");
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite("collaborator"));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/upgrade"),
@@ -175,10 +183,7 @@ describe("gated-route guard", () => {
   });
 
   it("does not redirect an instructor on /publish", async () => {
-    mocks.getUserRole.mockResolvedValue("instructor");
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite("instructor"));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/publish"),
@@ -188,10 +193,7 @@ describe("gated-route guard", () => {
   });
 
   it("does not redirect an instructor on /upgrade", async () => {
-    mocks.getUserRole.mockResolvedValue("instructor");
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite("instructor"));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/upgrade"),
@@ -204,10 +206,7 @@ describe("gated-route guard", () => {
   // answers nothing. Pinned so the branch keeps its behaviour while every
   // project role passes through it.
   it("redirects a caller with no role row on /publish to /objects?denied=publish", async () => {
-    mocks.getUserRole.mockResolvedValue(null);
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite(null));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/publish"),
@@ -218,10 +217,7 @@ describe("gated-route guard", () => {
   });
 
   it("redirects a caller with no role row on /upgrade to /objects?denied=upgrade", async () => {
-    mocks.getUserRole.mockResolvedValue(null);
-    mocks.resolveActiveProject.mockResolvedValue({
-      project: { id: 1, github_repo_full_name: "alice/site" },
-    });
+    mocks.readLoaderSite.mockResolvedValue(loaderSite(null));
     const { loader } = await import("../app/routes/_app");
     const res = await captureRedirect(loader as never, {
       request: new Request("https://example.workers.dev/upgrade"),

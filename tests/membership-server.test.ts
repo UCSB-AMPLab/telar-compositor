@@ -7,21 +7,23 @@
  *
  * Existing `getUserProjects` regression tests also live here.
  *
- * @version v1.5.4-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
 import {
   getUserProjects,
-  getUserProjectsWithStats,
   resolveActiveProject,
 } from "~/lib/membership.server";
+import { getUserProjectsWithStats } from "./helpers/batched-reads";
 
 /**
- * Build a mock D1 db whose `select(...).from(...).where(...)` chain
- * returns a queue of pre-defined result arrays in the order tests
- * expect the helper to call them. `db.all(sql)` returns `unionResults`.
- * `db.select(...).groupBy(...)` is also supported via the same queue.
+ * Build a mock D1 db whose `select(...)` chains return a queue of
+ * pre-defined result arrays in the order tests expect the helper to build
+ * them: the user's projects first (`from(...).innerJoin(...).where(...)
+ * .orderBy(...)`), then the collaborator counts (`...where(...).groupBy(...)`).
+ * `db.all(sql)` builds a union read, and `db.batch` answers the counts and
+ * both halves in one call, the halves with `unionResults`.
  */
 function buildMockDb(opts: {
   selectQueue: any[][];
@@ -34,15 +36,15 @@ function buildMockDb(opts: {
       selectIdx += 1;
       const chainable: any = {
         from: vi.fn(() => chainable),
+        innerJoin: vi.fn(() => chainable),
         where: vi.fn(() => chainable),
+        orderBy: vi.fn().mockResolvedValue(result),
         groupBy: vi.fn().mockResolvedValue(result),
       };
-      // Allow direct await on the where(...) result for the simpler
-      // getUserProjects path.
-      chainable.then = (resolve: (v: any) => void) => resolve(result);
       return chainable;
     }),
-    all: vi.fn().mockResolvedValue(opts.unionResults),
+    all: vi.fn(() => Promise.resolve(opts.unionResults)),
+    batch: vi.fn(async (reads: any[]) => Promise.all(reads)),
   };
   return db;
 }
@@ -51,51 +53,32 @@ function buildMockDb(opts: {
 // Regression: existing getUserProjects signature unchanged
 // ---------------------------------------------------------------------------
 
-describe("getUserProjects (existing — regression guard)", () => {
-  it("returns [] when the user has no memberships", async () => {
-    const db: any = {
-      select: vi.fn(() => ({
-        from: vi.fn(() => ({
-          where: vi.fn().mockResolvedValue([]),
+/** A db whose one select, `from(...).innerJoin(...).where(...).orderBy(...)`, answers `rows`. */
+function joinedDb(rows: unknown[]): any {
+  return {
+    select: vi.fn(() => ({
+      from: vi.fn(() => ({
+        innerJoin: vi.fn(() => ({
+          where: vi.fn(() => ({ orderBy: vi.fn().mockResolvedValue(rows) })),
         })),
       })),
-    };
+    })),
+  };
+}
 
-    const result = await getUserProjects(db, 999);
-    expect(result).toEqual([]);
+describe("getUserProjects (existing — regression guard)", () => {
+  it("returns [] when the user has no memberships", async () => {
+    expect(await getUserProjects(joinedDb([]), 999)).toEqual([]);
   });
 
-  it("attaches userRole to each returned project row", async () => {
-    let callCount = 0;
-    const db: any = {
-      select: vi.fn(() => {
-        callCount += 1;
-        if (callCount === 1) {
-          return {
-            from: vi.fn(() => ({
-              where: vi
-                .fn()
-                .mockResolvedValue([
-                  { project_id: 1, role: "convenor" },
-                  { project_id: 2, role: "collaborator" },
-                ]),
-            })),
-          };
-        }
-        return {
-          from: vi.fn(() => ({
-            where: vi
-              .fn()
-              .mockResolvedValue([
-                { id: 1, github_repo_full_name: "u/r1" },
-                { id: 2, github_repo_full_name: "u/r2" },
-              ]),
-          })),
-        };
-      }),
-    };
+  it("reads the memberships and their projects in one select, and returns each row with its userRole", async () => {
+    const db = joinedDb([
+      { id: 1, github_repo_full_name: "u/r1", userRole: "convenor" },
+      { id: 2, github_repo_full_name: "u/r2", userRole: "collaborator" },
+    ]);
 
     const result = await getUserProjects(db, 1);
+    expect(db.select).toHaveBeenCalledTimes(1);
     expect(result).toHaveLength(2);
     expect(result.find((p) => p.id === 1)?.userRole).toBe("convenor");
     expect(result.find((p) => p.id === 2)?.userRole).toBe("collaborator");
@@ -116,19 +99,13 @@ describe("getUserProjectsWithStats", () => {
   it("returns each project with userRole + last_edited_at (string|null) + collaborator_count (number) and sorts most-recently-edited first", async () => {
     const db = buildMockDb({
       selectQueue: [
-        // 1. getUserProjects: memberships
+        // 1. getUserProjects: the projects with the user's role on each
         [
-          { project_id: 1, role: "convenor" },
-          { project_id: 2, role: "collaborator" },
-          { project_id: 3, role: "convenor" },
+          { id: 1, github_repo_full_name: "u/r1", userRole: "convenor" },
+          { id: 2, github_repo_full_name: "u/r2", userRole: "collaborator" },
+          { id: 3, github_repo_full_name: "u/r3", userRole: "convenor" },
         ],
-        // 2. getUserProjects: project rows
-        [
-          { id: 1, github_repo_full_name: "u/r1" },
-          { id: 2, github_repo_full_name: "u/r2" },
-          { id: 3, github_repo_full_name: "u/r3" },
-        ],
-        // 3. collaborator_count GROUP BY (excludes self) — 2 has 2 others, 1 has 0, 3 omitted (zero)
+        // 2. collaborator_count GROUP BY (excludes self) — 2 has 2 others, 1 has 0, 3 omitted (zero)
         [
           { project_id: 1, count: 0 },
           { project_id: 2, count: 2 },
@@ -164,17 +141,19 @@ describe("getUserProjectsWithStats", () => {
     expect(p3.last_edited_at).toBeNull();
   });
 
-  it("issues exactly two db.all() calls — UNION split into two halves to stay under D1's 5-term compound SELECT limit", async () => {
+  it("builds exactly two db.all() reads, sent in one batch — UNION split into two halves to stay under D1's 5-term compound SELECT limit", async () => {
     const db = buildMockDb({
       selectQueue: [
-        [{ project_id: 1, role: "convenor" }],
-        [{ id: 1, github_repo_full_name: "u/r" }],
+        [{ id: 1, github_repo_full_name: "u/r", userRole: "convenor" }],
         [],
       ],
       unionResults: [{ project_id: 1, last_edited_at: "2026-01-01" }],
     });
     await getUserProjectsWithStats(db, 1);
     expect(db.all).toHaveBeenCalledTimes(2);
+    // The counts and both halves are one round trip.
+    expect(db.batch).toHaveBeenCalledTimes(1);
+    expect(db.batch.mock.calls[0][0]).toHaveLength(3);
   });
 });
 
@@ -190,35 +169,20 @@ describe("getUserProjectsWithStats", () => {
 // ---------------------------------------------------------------------------
 
 /**
- * Two-project user. getUserProjects issues two selects: first the membership
- * rows (project_id + role), then the project rows by id; the resolver then
- * reads the active site's own row. Mirror that order so the real function
- * runs unmodified.
+ * Two-project user. getUserProjects issues one select, the memberships joined
+ * to their projects; the resolver then reads the active site's own row.
+ * Mirror that order so the real function runs unmodified.
  */
 function buildTwoProjectDb(activeId: number): any {
+  const rows = [
+    { id: 1, github_repo_full_name: "u/r1", userRole: "convenor" },
+    { id: 2, github_repo_full_name: "u/r2", userRole: "collaborator" },
+  ];
   let callCount = 0;
   return {
     select: vi.fn(() => {
       callCount += 1;
-      if (callCount === 1) {
-        return {
-          from: vi.fn(() => ({
-            where: vi.fn().mockResolvedValue([
-              { project_id: 1, role: "convenor" },
-              { project_id: 2, role: "collaborator" },
-            ]),
-          })),
-        };
-      }
-      const rows = [
-        { id: 1, github_repo_full_name: "u/r1" },
-        { id: 2, github_repo_full_name: "u/r2" },
-      ];
-      if (callCount === 2) {
-        return {
-          from: vi.fn(() => ({ where: vi.fn().mockResolvedValue(rows) })),
-        };
-      }
+      if (callCount === 1) return joinedDb(rows).select();
       // The active site's own row: where(id).limit(1).
       return {
         from: vi.fn(() => ({
@@ -260,14 +224,7 @@ describe("resolveActiveProject", () => {
   });
 
   it("returns null when the user has no memberships at all", async () => {
-    const db: any = {
-      select: vi.fn(() => ({
-        from: vi.fn(() => ({
-          where: vi.fn().mockResolvedValue([]),
-        })),
-      })),
-    };
-    const result = await resolveActiveProject(db, 999, 5);
+    const result = await resolveActiveProject(joinedDb([]), 999, 5);
     expect(result).toBeNull();
   });
 });
@@ -282,18 +239,19 @@ function buildRecordingDb(): { db: any; selects: any[] } {
   const db: any = {
     select: vi.fn((fields?: any) => {
       selects.push(fields);
-      const result =
-        selects.length === 1 ? [{ project_id: 1, role: "convenor" }] : [{ id: 1 }];
+      const result = [{ id: 1, userRole: "convenor" }];
       const chainable: any = {
         from: vi.fn(() => chainable),
+        innerJoin: vi.fn(() => chainable),
         where: vi.fn(() => chainable),
+        orderBy: vi.fn().mockResolvedValue(result),
         limit: vi.fn().mockResolvedValue(result),
         groupBy: vi.fn().mockResolvedValue([]),
       };
-      chainable.then = (resolve: (v: any) => void) => resolve(result);
       return chainable;
     }),
-    all: vi.fn().mockResolvedValue([]),
+    all: vi.fn(() => Promise.resolve([])),
+    batch: vi.fn(async (reads: any[]) => Promise.all(reads)),
   };
   return { db, selects };
 }
@@ -302,7 +260,7 @@ describe("project listing column selection", () => {
   it("getUserProjects names its columns and omits yjs_state and publish_snapshot", async () => {
     const { db, selects } = buildRecordingDb();
     await getUserProjects(db, 1);
-    const projectSelect = selects[1];
+    const projectSelect = selects[0];
     expect(projectSelect).toBeDefined();
     expect(Object.keys(projectSelect)).toContain("id");
     expect(Object.keys(projectSelect)).not.toContain("yjs_state");
@@ -312,14 +270,14 @@ describe("project listing column selection", () => {
   it("getUserProjectsWithStats reads the project rows through the same narrow select", async () => {
     const { db, selects } = buildRecordingDb();
     await getUserProjectsWithStats(db, 1);
-    expect(Object.keys(selects[1])).not.toContain("yjs_state");
-    expect(Object.keys(selects[1])).not.toContain("publish_snapshot");
+    expect(Object.keys(selects[0])).not.toContain("yjs_state");
+    expect(Object.keys(selects[0])).not.toContain("publish_snapshot");
   });
 
   it("resolveActiveProject reads the active row without yjs_state and with publish_snapshot", async () => {
     const { db, selects } = buildRecordingDb();
     await resolveActiveProject(db, 1, 1);
-    const activeSelect = selects[2];
+    const activeSelect = selects[1];
     expect(Object.keys(activeSelect)).not.toContain("yjs_state");
     expect(Object.keys(activeSelect)).toContain("publish_snapshot");
   });

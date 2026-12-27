@@ -158,7 +158,6 @@ const accountMocks = vi.hoisted(() => ({
 vi.mock("~/lib/membership.server", () => ({
   requireOwner: vi.fn(),
   requireProjectMember: vi.fn(),
-  getUserProjectsWithStats: vi.fn(),
   setUserPresenceColor: vi.fn(),
   PRESENCE_PALETTE: [],
 }));

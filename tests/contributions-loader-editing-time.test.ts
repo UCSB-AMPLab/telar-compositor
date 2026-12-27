@@ -14,7 +14,7 @@
  * in the same place: the loader asks for the record without a figure, and the
  * read model reads D1.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -29,11 +29,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("~/lib/contributions.server", () => ({
-  getContributionRecord: mocks.getContributionRecordMock,
+  // The record's reads are stood in for: `finish` answers what the test queued.
+  contributionRecordReads: (db: unknown, projectId: number, times: unknown) => ({
+    reads: [],
+    finish: () => mocks.getContributionRecordMock(db, projectId, times),
+  }),
 }));
 
 vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: mocks.resolveActiveProjectMock,
+  readLoaderSite: async () => ({ memberships: [], active: await mocks.resolveActiveProjectMock(), handoffSite: undefined }),
 }));
 
 vi.mock("~/lib/membership.server", () => ({
@@ -43,6 +47,7 @@ vi.mock("~/lib/membership.server", () => ({
 vi.mock("~/lib/db.server", () => ({
   // The loader's only direct query is the project title.
   getDb: vi.fn(() => ({
+    batch: vi.fn(async (queries: unknown[]) => Promise.all(queries)),
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(async () => [{ title: "Mujeres y trabajo" }]),

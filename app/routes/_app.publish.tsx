@@ -49,7 +49,7 @@
  * is NEVER keyed off `isPublishing`, which flips false on commit return,
  * before the build runs.
  *
- * @version v1.5.7-beta
+ * @version v1.5.8-beta
  */
 
 import { eq } from "drizzle-orm";
@@ -73,7 +73,7 @@ import { decrypt } from "~/lib/crypto.server";
 import { checkRepoAvailability, getFileAtRef, getRepoHead, GitHubPermissionError } from "~/lib/github.server";
 import type { FileAtRef } from "~/lib/github.server";
 import { requirePublishingRole } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { useSiteFetcher } from "~/lib/page-site";
 import { isSiteChanged } from "~/components/features/site-status/SiteChangedNotice";
 import { recordActivity } from "~/lib/activity.server";
@@ -120,6 +120,7 @@ import {
   buildConfigChangeFields,
   buildPageContentHashes,
   buildEntityHashes,
+  entityHashReads,
   readPublishPages,
   readPublishLanding,
   findEntityMaxUpdatedAt,
@@ -862,7 +863,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     // No active project — onboarding, not /dashboard (which loops via /objects).
     return redirect("/onboarding");
@@ -893,15 +894,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // flagged as the partial read it is.
   const snapshotOk = await forceDocSnapshot(env, activeProject.id);
 
-  // Fetch display metadata + entity hashes in parallel. buildEntityHashes
-  // reads stories/objects/pages/glossary/config/landing internally (plus
-  // steps/layers for story hashing) — D1 handles concurrent reads fine,
-  // and parallelising shaves the per-page latency we add to the loader.
-  // Pages are fetched here for the empty-slug filter and for the capture of
-  // any page never captured (`hashesAfterCapture`); the config row
-  // is fetched here because computeChangeSummary's per-field settings diff
-  // needs the raw row, not just its hash.
-  const [storyRows, objectRows, pageRows, glossaryRows, configRow, hashesBeforeCapture] = await Promise.all([
+  // The display metadata and the entity hashes go out in one round trip, after
+  // the snapshot. buildEntityHashes reads stories/objects/pages/glossary/config/
+  // landing (plus steps/layers for story hashing). Pages are fetched here for
+  // the empty-slug filter and for the capture of any page never captured
+  // (`hashesAfterCapture`); the config row is fetched here because
+  // computeChangeSummary's per-field settings diff needs the raw row, not just
+  // its hash.
+  const hashReads = entityHashReads(db, activeProject.id);
+  const [storyRows, objectRows, pageRows, glossaryRows, configRow, ...hashAnswers] = await db.batch([
     db.select({ story_id: stories.story_id, title: stories.title, draft: stories.draft })
       .from(stories)
       .where(eq(stories.project_id, activeProject.id)),
@@ -921,8 +922,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       .from(glossary_terms)
       .where(eq(glossary_terms.project_id, activeProject.id)),
     db.select().from(project_config).where(eq(project_config.project_id, activeProject.id)).limit(1),
-    buildEntityHashes(db, activeProject.id),
+    ...hashReads.reads,
   ]);
+  const hashesBeforeCapture = hashReads.finish(hashAnswers);
 
   const config = configRow[0] ?? null;
   const afterCapture = await hashesAfterCapture(

@@ -5,7 +5,7 @@
  * `enrich-objects` and naming no object or URL, and answers whether it was
  * reached.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -20,7 +20,11 @@ vi.mock("~/lib/session.server", () => ({
     getSession: vi.fn(async () => ({ get: vi.fn(() => 42) })),
   })),
 }));
-vi.mock("~/lib/membership.server", () => ({ resolveActiveProject: vi.fn() }));
+vi.mock("~/lib/membership.server", () => ({
+  resolveActiveProject: vi.fn(),
+  getUserProjects: vi.fn(async () => []),
+  activeProjectOf: vi.fn(),
+}));
 vi.mock("~/lib/iiif.server", () => ({ fetchAndParseManifest: vi.fn() }));
 vi.mock("~/hooks/use-collaboration", () => ({ useCollaborationContext: vi.fn() }));
 vi.mock("~/hooks/use-structural-ops", () => ({ useStructuralOps: vi.fn() }));
@@ -28,7 +32,7 @@ vi.mock("~/hooks/use-toast", () => ({ useToast: vi.fn() }));
 
 import { loader } from "~/routes/_app.objects";
 import { getDb } from "~/lib/db.server";
-import { resolveActiveProject } from "~/lib/membership.server";
+import { activeProjectOf, resolveActiveProject } from "~/lib/membership.server";
 import { fetchAndParseManifest } from "~/lib/iiif.server";
 import { requestObjectEnrichment } from "~/lib/object-enrichment.server";
 import { verifyInternalMarker } from "../workers/auth";
@@ -56,10 +60,12 @@ beforeEach(() => {
     `INSERT INTO objects (id, project_id, object_id, order_key, source_url, image_available) VALUES (5, ${PROJECT_ID}, 'bell', 'a00001', 'https://iiif.example/manifest', 0)`,
   );
   vi.mocked(getDb).mockImplementation(() => drizzle(asD1(memory), { schema }) as never);
-  vi.mocked(resolveActiveProject).mockResolvedValue({
+  const resolved = {
     project: { id: PROJECT_ID, github_repo_full_name: "owner/repo", installation_id: 5 },
     userRole: "convenor",
-  } as never);
+  } as never;
+  vi.mocked(resolveActiveProject).mockResolvedValue(resolved);
+  vi.mocked(activeProjectOf).mockResolvedValue(resolved);
   vi.mocked(fetchAndParseManifest).mockResolvedValue({
     ok: true,
     metadata: { thumbnail: "https://iiif.example/t.jpg", title: "Bell", creator: "Maker" },

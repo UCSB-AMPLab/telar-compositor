@@ -11,7 +11,7 @@
  * The database is the migration chain replayed into memory, so migration 0051 is
  * exercised as SQL rather than trusted from `schema.ts`.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
@@ -19,7 +19,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import * as schema from "~/db/schema";
 import { createMemoryD1, asD1, type MemoryD1 } from "./helpers/d1-memory";
-import { getContributionRecord } from "~/lib/contributions.server";
+import { getContributionRecord } from "./helpers/batched-reads";
 
 const PROJECT = 1;
 const ANA = 1;
@@ -231,12 +231,13 @@ describe("a figure passed in place of the stored one", () => {
   /** A db that fails the test if the time table is read at all. */
   function withoutTimeTable(): typeof db {
     return {
-      all: async (query: unknown) => {
+      all: (query: unknown) => {
         if (JSON.stringify(query).includes("member_editing_time")) {
           throw new Error("member_editing_time was read while a figure was supplied");
         }
         return db.all(query as Parameters<typeof db.all>[0]);
       },
+      batch: (statements: Parameters<typeof db.batch>[0]) => db.batch(statements),
     } as unknown as typeof db;
   }
 

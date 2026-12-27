@@ -24,7 +24,7 @@
  * who published — the commit lands under the App's installation
  * token, which carries no per-user identity, so the body is where that goes.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -101,6 +101,7 @@ vi.mock("~/lib/active-project.server", () => {
   }));
   return {
     resolveActiveProjectFromRequest,
+    readLoaderSite: vi.fn(async () => ({ memberships: [], active: await resolveActiveProjectFromRequest(), handoffSite: undefined })),
     resolvePageProject: vi.fn(async (request: Request, env: unknown, userId: number, formData: FormData) => {
       const resolved = await resolveActiveProjectFromRequest();
       if (!resolved) return { kind: "no_project" };
@@ -149,6 +150,7 @@ vi.mock("~/lib/db.server", () => ({
       chain.orderBy = () => Promise.resolve(rows);
       return chain;
     },
+    batch: async (queries: unknown[]) => Promise.all(queries),
     update: () => ({ set: () => ({ where: async () => {} }) }),
   }),
 }));

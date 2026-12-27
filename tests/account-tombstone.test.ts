@@ -59,7 +59,7 @@ import { action as onboardingAction } from "~/routes/onboarding";
 import { action as dashboardAction } from "~/routes/_app.dashboard";
 import { authMiddleware } from "~/middleware/auth.server";
 import { createSessionStorage } from "~/lib/session.server";
-import { getContributionRecord } from "~/lib/contributions.server";
+import { getContributionRecord } from "./helpers/batched-reads";
 import { userContext } from "~/middleware/auth.server";
 import { maybeRefreshToken } from "~/lib/auth.server";
 import { action as localeAction } from "~/routes/api.locale";

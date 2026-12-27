@@ -30,7 +30,7 @@
  * stay that way, because the record is not a ranking and the shape of the code
  * should not make it easy to turn into one.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { sql } from "drizzle-orm";
@@ -82,9 +82,10 @@ const KIND_SOURCES: Record<ContributionKind, {
  *
  * Objects, pages and terms hold it themselves. A step reaches it through its
  * story and a panel through its step's story, which is the whole reason
- * `entity_contributors` denormalises the column.
+ * `entity_contributors` denormalises the column. `projectId` is the id as
+ * written into the statement; see `contributionRecordReads`.
  */
-function projectPredicate(kind: ContributionKind, projectId: number): ReturnType<typeof sql> {
+function projectPredicate(kind: ContributionKind, projectId: ReturnType<typeof sql>): ReturnType<typeof sql> {
   return kind === "objects" || kind === "pages" || kind === "glossary"
     ? sql`e.project_id = ${projectId}`
     : sql`s.project_id = ${projectId}`;
@@ -96,6 +97,12 @@ interface MemberRow {
   github_login: string;
   presence_color: string | null;
   role: string;
+}
+
+interface StoredTimeRow {
+  user_id: number;
+  editing_seconds: number;
+  writing_seconds: number;
 }
 
 interface CountRow {
@@ -122,15 +129,9 @@ function emptyKinds(): Record<ContributionKind, KindCounts> {
  * Behind the truth by whatever the live instance has booked and not yet
  * written, which is why the caller can hand a figure in instead.
  */
-async function readStoredEditingTime(
-  db: DbInstance,
-  projectId: number,
-): Promise<MemberEditingTime[]> {
-  const rows = await db.all<{ user_id: number; editing_seconds: number; writing_seconds: number }>(sql`
-    SELECT user_id, editing_seconds, writing_seconds
-    FROM member_editing_time
-    WHERE project_id = ${projectId}
-  `);
+function storedEditingTimeOf(
+  rows: ReadonlyArray<{ user_id: number; editing_seconds: number; writing_seconds: number }>,
+): MemberEditingTime[] {
   return rows.map((row) => ({
     userId: row.user_id,
     editingSeconds: row.editing_seconds,
@@ -228,7 +229,9 @@ function applyContentCounts(
 }
 
 /**
- * Read one project's contribution record.
+ * The statements one project's contribution record is read from, and the
+ * function that builds the record from their answers, so a caller can send the
+ * statements in a batch of its own.
  *
  * Twelve small queries rather than one compound statement, deliberately: D1
  * refuses a compound SELECT past a fixed number of terms, and a single query
@@ -245,34 +248,39 @@ function applyContentCounts(
  * already contains the stored seconds, so adding the two would count a
  * person's last stretch of work twice; a person the figure omits has no
  * seconds, whatever the table says about them.
+ *
+ * The project's id is written into each statement as an integer, and the
+ * contributor kind as the constant it is, not bound: a batch cannot send a raw
+ * statement that carries bound values.
  */
-export async function getContributionRecord(
+export function contributionRecordReads(
   db: DbInstance,
   projectId: number,
   times?: readonly MemberEditingTime[],
-): Promise<ContributionRecord> {
-  const memberRows = await db.all<MemberRow>(sql`
-    SELECT m.user_id AS user_id, u.github_name, u.github_login,
-           m.presence_color AS presence_color, m.role AS role
-    FROM project_members AS m
-    JOIN users AS u ON u.id = m.user_id
-    WHERE m.project_id = ${projectId}
-  `);
-
-  const members = new Map<number, MemberContribution>();
-  for (const row of memberRows) {
-    members.set(row.user_id, memberEntry(row.user_id, row.github_name ?? row.github_login, row.presence_color, row.role, false));
+) {
+  const id = sql.raw(String(Math.trunc(Number(projectId))));
+  const reads: Array<ReturnType<DbInstance["all"]>> = [
+    db.all<MemberRow>(sql`
+      SELECT m.user_id AS user_id, u.github_name, u.github_login,
+             m.presence_color AS presence_color, m.role AS role
+      FROM project_members AS m
+      JOIN users AS u ON u.id = m.user_id
+      WHERE m.project_id = ${id}
+    `),
+  ];
+  // The stored seconds are read only when no figure stands in their place.
+  if (times === undefined) {
+    reads.push(db.all<StoredTimeRow>(sql`
+      SELECT user_id, editing_seconds, writing_seconds
+      FROM member_editing_time
+      WHERE project_id = ${id}
+    `));
   }
-
-  // The counts first, then who they belong to: a person with credit and no
-  // membership is only found through them.
-  const addedByKind = new Map<ContributionKind, CountRow[]>();
-  const editedByKind = new Map<ContributionKind, EditedRow[]>();
   for (const kind of CONTRIBUTION_KINDS) {
     const source = KIND_SOURCES[kind];
-    const scope = projectPredicate(kind, projectId);
+    const scope = projectPredicate(kind, id);
 
-    addedByKind.set(kind, await db.all<CountRow>(sql`
+    reads.push(db.all<CountRow>(sql`
       SELECT e.created_by AS user_id, COUNT(*) AS n
       FROM ${source.from}
       WHERE ${scope} AND e.created_by IS NOT NULL
@@ -283,33 +291,55 @@ export async function getContributionRecord(
     // not null, which is how a person who has been counted and wrote nothing is
     // told apart from one nobody counted. SUM of all-nulls is null, so without
     // it the two would arrive here looking the same.
-    editedByKind.set(kind, await db.all<EditedRow>(sql`
+    reads.push(db.all<EditedRow>(sql`
       SELECT c.user_id AS user_id, COUNT(*) AS edited,
              SUM(c.words_written) AS words, COUNT(c.words_written) AS counted
       FROM ${source.from}
       JOIN entity_contributors AS c
-        ON c.entity_id = e.id AND c.entity_kind = ${source.contributorKind}
-       AND c.project_id = ${projectId}
+        ON c.entity_id = e.id AND c.entity_kind = ${sql.raw(`'${source.contributorKind}'`)}
+       AND c.project_id = ${id}
       WHERE ${scope}
       GROUP BY c.user_id
     `));
   }
-  const seconds = times ?? await readStoredEditingTime(db, projectId);
 
-  await addFormerMembers(db, members, [
-    ...[...addedByKind.values()].flat().map((r) => r.user_id),
-    ...[...editedByKind.values()].flat().map((r) => r.user_id),
-    ...seconds.filter((t) => t.editingSeconds > 0 || t.writingSeconds > 0).map((t) => t.userId),
-  ]);
+  const finish = async (answers: readonly unknown[]): Promise<ContributionRecord> => {
+    const [memberRows, ...rest] = answers as [MemberRow[], ...unknown[][]];
+    const storedRows = times === undefined ? (rest.shift() as StoredTimeRow[]) : [];
+    const perKind = rest;
 
-  let counted = applyContentCounts(members, addedByKind, editedByKind);
-  if (applyEditingTime(members, seconds)) counted = true;
+    const members = new Map<number, MemberContribution>();
+    for (const row of memberRows) {
+      members.set(row.user_id, memberEntry(row.user_id, row.github_name ?? row.github_login, row.presence_color, row.role, false));
+    }
 
-  return {
-    // Alphabetical, and never by value. The record is not a ranking, and a sort
-    // key that could become one has no business being in the code.
-    members: [...members.values()].sort((a, b) =>
-      a.displayName.localeCompare(b.displayName)),
-    hasWordsAndTime: counted,
+    // The counts first, then who they belong to: a person with credit and no
+    // membership is only found through them.
+    const addedByKind = new Map<ContributionKind, CountRow[]>();
+    const editedByKind = new Map<ContributionKind, EditedRow[]>();
+    CONTRIBUTION_KINDS.forEach((kind, i) => {
+      addedByKind.set(kind, perKind[2 * i] as CountRow[]);
+      editedByKind.set(kind, perKind[2 * i + 1] as EditedRow[]);
+    });
+    const seconds = times ?? storedEditingTimeOf(storedRows);
+
+    await addFormerMembers(db, members, [
+      ...[...addedByKind.values()].flat().map((r) => r.user_id),
+      ...[...editedByKind.values()].flat().map((r) => r.user_id),
+      ...seconds.filter((t) => t.editingSeconds > 0 || t.writingSeconds > 0).map((t) => t.userId),
+    ]);
+
+    let counted = applyContentCounts(members, addedByKind, editedByKind);
+    if (applyEditingTime(members, seconds)) counted = true;
+
+    return {
+      // Alphabetical, and never by value. The record is not a ranking, and a sort
+      // key that could become one has no business being in the code.
+      members: [...members.values()].sort((a, b) =>
+        a.displayName.localeCompare(b.displayName)),
+      hasWordsAndTime: counted,
+    };
   };
+
+  return { reads, finish };
 }

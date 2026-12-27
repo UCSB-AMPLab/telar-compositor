@@ -4,14 +4,14 @@
  * the role guard and every loader resolve the tab's site rather than the site
  * another tab switched to.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  resolveActiveProject: vi.fn(),
+  activeProjectOf: vi.fn(),
   getUserRole: vi.fn(),
 }));
 
@@ -36,11 +36,12 @@ vi.mock("~/lib/session.server", () => ({
   })),
 }));
 vi.mock("~/lib/membership.server", () => ({
-  resolveActiveProject: mocks.resolveActiveProject,
+  activeProjectOf: mocks.activeProjectOf,
   requireProjectMember: vi.fn(),
   getUserRole: mocks.getUserRole,
   getUserProjects: vi.fn(async () => []),
-  getPresenceColor: vi.fn(async () => null),
+  assignPresenceColor: vi.fn(async () => null),
+  listableProjects: (rows: unknown[]) => rows,
 }));
 
 import { readTabSite } from "~/lib/tab-site";
@@ -78,8 +79,9 @@ function requestAt(headers: Record<string, string>, path = "/upgrade") {
 beforeEach(() => {
   vi.clearAllMocks();
   // Site 42: the tab's; the user is a convenor there and holds no role on 11.
-  mocks.resolveActiveProject.mockImplementation(async (_db: unknown, _u: number, id: number) => ({
+  mocks.activeProjectOf.mockImplementation(async (db: unknown, _memberships: unknown, id: number) => ({
     project: { id, github_repo_full_name: `owner/site-${id}` },
+    userRole: await mocks.getUserRole(db, id, 7),
   }));
   mocks.getUserRole.mockImplementation(async (_db: unknown, projectId: number) => (projectId === 42 ? "convenor" : null));
 });
@@ -125,7 +127,7 @@ describe("the _app loader's role guard, on a document request", () => {
       context: cookieTestContext(7),
     });
     expect(res).toBeNull();
-    expect(mocks.resolveActiveProject).toHaveBeenCalledWith(expect.anything(), 7, 42);
+    expect(mocks.activeProjectOf).toHaveBeenCalledWith(expect.anything(), expect.anything(), 42);
   });
 
   it("without the cookie the session's site is guarded, and its missing role redirects", async () => {
@@ -146,7 +148,7 @@ describe("the _app loader's role guard, on a document request", () => {
       context: cookieTestContext(7),
     });
     expect(res?.headers.get("Location")).toBe("/objects?denied=upgrade");
-    expect(mocks.resolveActiveProject).toHaveBeenCalledWith(expect.anything(), 7, 42);
+    expect(mocks.activeProjectOf).toHaveBeenCalledWith(expect.anything(), expect.anything(), 42);
   });
 
   it("does not let a fetch's stale cookie steer it", async () => {
@@ -306,7 +308,7 @@ describe("a redirect answered under the hand-off is retried without it", () => {
     // The browser follows it with no hand-off.
     const retried = pageRequest("/upgrade", { "Sec-Fetch-Dest": "document" });
     expect(await redirectOf(loader as never, { request: retried, context: cookieTestContext(7) })).toBeNull();
-    expect(mocks.resolveActiveProject).toHaveBeenLastCalledWith(expect.anything(), 7, 11);
+    expect(mocks.activeProjectOf).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), 11);
   });
 
   // The middleware runs on every _app route only if the layout lists it (text check).

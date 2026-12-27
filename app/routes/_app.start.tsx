@@ -34,7 +34,7 @@ async function countUntouchedTemplatePages(
  * slot) is composed in the default export; the rail (activity / recovery)
  * and docs drawer mount into this shell.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 
@@ -54,8 +54,8 @@ import {
   project_members,
   users,
 } from "~/db/schema";
-import { getUserProjectsWithStats, listableProjects } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { listableProjects, projectStatsReads } from "~/lib/membership.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import { getRecentActivity } from "~/lib/activity.server";
 import { scanRepoOrphanStoryIds } from "~/lib/import.server";
 import { decrypt } from "~/lib/crypto.server";
@@ -92,7 +92,8 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const site = await readLoaderSite(context, request, env, user.id);
+  const resolved = site.active;
   if (!resolved) {
     // Zero-project guard. MUST go to /onboarding,
     // never /objects or /dashboard (a no-project /objects/dashboard loader
@@ -102,14 +103,18 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const { project: activeProject, userRole } = resolved;
   const pid = activeProject.id;
 
-  // Per-step workflow-map counts. Each is an INDEPENDENT query run in
-  // parallel — never a single 5-term compound SELECT (D1 caps compound
-  // SELECT terms at 5). The objects-unused count is the objects no step of
-  // this project's stories shows: a step names its object as the site reads
-  // both (`stepUseCounts`), so `map` is a use of `map.jpg`, and the objects are
-  // read in objects.csv order, which decides the row a step shows where two
-  // share the site's id.
+  // Per-step workflow-map counts, each its own statement — never a single
+  // 5-term compound SELECT (D1 caps compound SELECT terms at 5). The
+  // objects-unused count is the objects no step of this project's stories
+  // shows: a step names its object as the site reads both (`stepUseCounts`),
+  // so `map` is a use of `map.jpg`, and the objects are read in objects.csv
+  // order, which decides the row a step shows where two share the site's id.
+  //
+  // The statements go to D1 in one round trip, with the site's members and the
+  // reads behind the other-projects ribbon (whose two UNION halves stay
+  // separate for the same cap).
   const n = (rows: Array<{ n: number }>) => Number(rows[0]?.n ?? 0);
+  const stats = projectStatsReads(db, user.id, site.memberships);
   const [
     objRows,
     objectIdRows,
@@ -120,7 +125,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     pageRows,
     configRows,
     templatePageCandidates,
-  ] = await Promise.all([
+    memberRows,
+    ...statsAnswers
+  ] = await db.batch([
     db
       .select({ n: sql<number>`count(*)` })
       .from(objects)
@@ -170,6 +177,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
           inArray(project_pages.slug, [...TEMPLATE_PAGE_SLUGS]),
         ),
       ),
+    // Convenor identity + collaborator count from member data. The convenor
+    // row (role='convenor') joined to users.github_name gives the display
+    // name; collaborator_count = members minus the single convenor, minus
+    // any instructor rows (staff, not group size).
+    db
+      .select({
+        role: project_members.role,
+        githubName: users.github_name,
+        githubLogin: users.github_login,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, pid)),
+    ...stats.reads,
   ]);
 
   const objectCount = n(objRows);
@@ -189,20 +210,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // fields populated (title + theme), otherwise "Not started".
   const config = configRows[0];
   const configured = Boolean(config?.title && config?.theme);
-
-  // Convenor identity + collaborator count from member data. The convenor
-  // row (role='convenor') joined to users.github_name gives the display
-  // name; collaborator_count = members minus the single convenor, minus
-  // any instructor rows (staff, not group size).
-  const memberRows = await db
-    .select({
-      role: project_members.role,
-      githubName: users.github_name,
-      githubLogin: users.github_login,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, pid));
 
   const convenorRow = memberRows.find((m) => m.role === "convenor");
   const convenorName = convenorRow?.githubName || convenorRow?.githubLogin || "";
@@ -276,7 +283,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // Children an instructor holds only an instructor row on are left out.
   // The active project above is resolved separately and is not
   // filtered, so a suppressed child reached by direct URL still opens here.
-  const otherProjects = listableProjects(await getUserProjectsWithStats(db, user.id)).map(otherProjectStat);
+  const otherProjects = listableProjects(stats.finish(...(statsAnswers as Parameters<typeof stats.finish>))).map(otherProjectStat);
 
   return {
     project: {

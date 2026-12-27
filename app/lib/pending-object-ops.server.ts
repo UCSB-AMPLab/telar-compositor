@@ -30,7 +30,7 @@
  * the hold that needs it fails completion, so the caller does not rewrite that
  * sheet, and one past the hold is dropped.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { and, asc, eq } from "drizzle-orm";
@@ -256,13 +256,12 @@ export function pendingObjectOpIdOf(value: FormDataEntryValue | null): number | 
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-/** How many records the project has still to complete. */
-export async function countPendingObjectOps(db: Db, projectId: number): Promise<number> {
-  const rows = await db
+/** The project's pending operations, by id, as a query a caller may send in a batch. */
+export function pendingObjectOpIdsQuery(db: Db, projectId: number) {
+  return db
     .select({ id: pending_object_ops.id })
     .from(pending_object_ops)
     .where(eq(pending_object_ops.project_id, projectId));
-  return rows.length;
 }
 
 /** The operation is finished, or dropped. */

@@ -32,7 +32,7 @@
  * not a redirect: the loader reports `releaseUnknown` and Publish opens with
  * its button disabled (the publish action refuses on the same reading).
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,11 +49,11 @@ import { SiteStatusProvider } from "~/components/features/site-status/SiteStatus
 import { SyncReviewProvider } from "~/components/features/dashboard/SyncReviewProvider";
 import { getDb } from "~/lib/db.server";
 import { projects, project_config, project_members, project_invites, users, stories, objects, project_pages, glossary_terms } from "~/db/schema";
-import { getUserRole, getPresenceColor, getUserProjects, listableProjects, hasCourseStanding } from "~/lib/membership.server";
+import { idList } from "~/lib/id-list.server";
+import { assignPresenceColor, hasCourseStanding, listableProjects } from "~/lib/membership.server";
 import { isPublishingRole } from "~/lib/publishing-roles";
 import { isLegacyInviteToken } from "~/lib/join-codes.server";
-import { createSessionStorage } from "~/lib/session.server";
-import { isHandoffSite, resolveActiveProjectFromRequest, siteHint } from "~/lib/active-project.server";
+import { isHandoffSite, readLoaderSite } from "~/lib/active-project.server";
 import { decrypt } from "~/lib/crypto.server";
 import { deriveHeadDiverged, deriveCheckFailed, readWarmLatestTag, readLatestTag, deriveWorkflowsApproval, type LatestTagRead, type WorkflowsApproval } from "~/lib/github-status.server";
 import type { OwnRepoAccess } from "~/lib/repo-access";
@@ -218,112 +218,75 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
   try {
     const db = getDb(env.DB);
+    const site = await readLoaderSite(context, request, env, user.id);
+    handoffSite = site.handoffSite;
+    const userProjects = site.memberships;
+    const resolved = site.active;
 
     // Route-guard (defence-in-depth UX). This is a SEPARATE check from
-    // GATED_PATHS below, and it runs FIRST so a caller who direct-navs to a
-    // destination their role cannot use is bounced to /objects with a
-    // ?denied= reason the toast can read. It does NOT replace the
-    // server-side action gates on /publish and /upgrade — those stay intact.
-    // A publishing role (isPublishingRole, shared with the server gate)
-    // passes; a caller the role lookup answers nothing for is bounced.
-    {
-      const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
-      if (resolved) {
-        const guardRole = await getUserRole(db, resolved.project.id, user.id);
-        const guardUrl = new URL(request.url);
-        if (
-          !isPublishingRole(guardRole) &&
-          (guardUrl.pathname.startsWith("/publish") ||
-            guardUrl.pathname.startsWith("/upgrade"))
-        ) {
-          const denied = guardUrl.pathname.startsWith("/upgrade") ? "upgrade" : "publish";
-          throw redirect(`/objects?denied=${denied}`);
-        }
+    // GATED_PATHS below, and it runs FIRST, ahead of the reads that follow, so
+    // a caller who direct-navs to a destination their role cannot use is
+    // bounced to /objects with a ?denied= reason the toast can read, whatever
+    // those reads do. It does NOT replace the server-side action gates on
+    // /publish and /upgrade — those stay intact. A publishing role
+    // (isPublishingRole, shared with the server gate) passes; a caller the
+    // role lookup answers nothing for is bounced.
+    if (resolved) {
+      const guardUrl = new URL(request.url);
+      if (
+        !isPublishingRole(resolved.userRole) &&
+        (guardUrl.pathname.startsWith("/publish") ||
+          guardUrl.pathname.startsWith("/upgrade"))
+      ) {
+        const denied = guardUrl.pathname.startsWith("/upgrade") ? "upgrade" : "publish";
+        throw redirect(`/objects?denied=${denied}`);
       }
     }
 
-    // Fetch the user's full project set ONCE. Reused below for the
-    // no-session fallback and enriched with ownerLogin for the header switcher.
-    const userProjects = await getUserProjects(db, user.id);
-    if (userProjects.length > 0) {
+    // The header switcher's list. Suppression is applied here and nowhere else
+    // in this loader: the switcher is a list, and everything below resolves
+    // the active project from the full membership set.
+    allProjects = listableProjects(userProjects).map((p) => ({
+      id: p.id,
+      github_repo_full_name: p.github_repo_full_name,
+      userRole: p.userRole,
+      collaboratorCount: 0,
+    }));
+
+    if (resolved) {
+      const { project, userRole: role } = resolved;
+      activeProjectId = project.id;
+      userRole = role;
+      pagesUrl = project.github_pages_url ?? null;
+      sidebarIsCourseProject = project.kind === "course";
+      repoFullName = project.github_repo_full_name || null;
+
+      // Whether the caller is staff of the course the site belongs to.
+      showCourseTab = mayUseCourses(user) && hasCourseStanding(userProjects, project);
+
+      // The rest of the layout's reads go out in one round trip. A failure
+      // here fails them all and leaves the page to render without them; the
+      // role check above has already been made.
       const ownerIds = [...new Set(userProjects.map((p) => p.user_id))];
-      const ownerRows = await db
+      const ownersQuery = db
         .select({ id: users.id, github_login: users.github_login })
         .from(users)
-        .where(inArray(users.id, ownerIds));
-      const ownerLoginMap: Record<number, string> = {};
-      for (const row of ownerRows) {
-        ownerLoginMap[row.id] = row.github_login;
-      }
-      // Suppression is applied here and nowhere else in this loader: the
-      // switcher is a list, and everything below still resolves the active
-      // project from the full membership set.
-      allProjects = listableProjects(userProjects).map((p) => ({
-        id: p.id,
-        github_repo_full_name: p.github_repo_full_name,
-        userRole: p.userRole,
-        ownerLogin: ownerLoginMap[p.user_id] ?? undefined,
-        collaboratorCount: 0,
-      }));
-
-      // Attach a per-project collaboratorCount (members minus the owner,
-      // minus any instructor rows — instructors are staff, not group size:
-      // a teacher enrolled in five sites must not inflate all five badges)
-      // using ONE grouped COUNT query over the user's project IDs — cheap
-      // and indexed.
-      const projectIds = allProjects.map((p) => p.id);
-      const memberCountRows = await db
+        .where(inArray(users.id, idList(ownerIds)));
+      // Members minus the owner, minus any instructor rows — instructors are
+      // staff, not group size: a teacher enrolled in five sites must not
+      // inflate all five badges.
+      const memberCountsQuery = db
         .select({ project_id: project_members.project_id, n: sql<number>`count(*)` })
         .from(project_members)
         .where(
           and(
-            inArray(project_members.project_id, projectIds),
+            inArray(project_members.project_id, idList(allProjects.map((p) => p.id))),
             ne(project_members.role, "instructor"),
           ),
         )
         .groupBy(project_members.project_id);
-      const countByProject = new Map(memberCountRows.map((r) => [r.project_id, Number(r.n)]));
-      allProjects = allProjects.map((p) => ({
-        ...p,
-        collaboratorCount: Math.max(0, (countByProject.get(p.id) ?? 1) - 1),
-      }));
-    }
-
-    // Get the active project from session (same pattern as _app.objects.tsx)
-    const sessionStorage = createSessionStorage(env.SESSION_SECRET);
-    const session = await sessionStorage.getSession(request.headers.get("Cookie"));
-    const hint = siteHint(request, session.get("activeProjectId"));
-    handoffSite = hint.handoffSite;
-    const sessionActiveId = hint.siteId as number | undefined;
-
-    if (sessionActiveId) {
-      activeProjectId = Number(sessionActiveId);
-
-      // Check the user's membership in this project
-      const role = await getUserRole(db, activeProjectId, user.id);
-      if (role === null) {
-        // Session references a project the user no longer has access to — clear it
-        activeProjectId = null;
-      } else {
-        userRole = role;
-        // Fetch or lazily assign presence colour
-        presenceColor = await getPresenceColor(db, activeProjectId!, user.id);
-      }
-    }
-
-    // Fall back to the user's first accessible project if session has none.
-    // Reuses the already-fetched userProjects (no second query).
-    if (activeProjectId === null) {
-      if (userProjects.length > 0) {
-        activeProjectId = userProjects[0].id;
-        userRole = userProjects[0].userRole;
-        presenceColor = await getPresenceColor(db, activeProjectId, user.id);
-      }
-    }
-
-    // Fetch members for the collaboration sidebar (lightweight — userId, role, contributions)
-    if (activeProjectId !== null) {
-      const memberRows = await db
+      // Members for the collaboration sidebar (userId, role, contributions).
+      const membersQuery = db
         .select({
           userId: project_members.user_id,
           role: project_members.role,
@@ -332,10 +295,95 @@ export async function loader({ request, context }: Route.LoaderArgs) {
           name: users.github_name,
           welcomedAt: project_members.welcomed_at,
           contributions: project_members.contributions,
+          presenceColor: project_members.presence_color,
         })
         .from(project_members)
         .innerJoin(users, eq(project_members.user_id, users.id))
-        .where(eq(project_members.project_id, activeProjectId));
+        .where(eq(project_members.project_id, project.id));
+      const configQuery = db
+        .select({
+          telar_version: project_config.telar_version,
+          url: project_config.url,
+          baseurl: project_config.baseurl,
+        })
+        .from(project_config)
+        .where(eq(project_config.project_id, project.id));
+      // Pending invitations (unused invite rows) so the sidebar can offer
+      // convenors the cancel affordance beside where invites are sent.
+      // Convenor-only: non-convenors never render the section, and the rows
+      // must not ride down in their loader payload either — cancel is
+      // convenor-gated server-side, so collaborators have no reason to see
+      // pending-invite ids or their creators.
+      //
+      // `used_at` is the consumed flag, not `used_by`: the latter is
+      // ON DELETE SET NULL, so a redeemer's account deletion would put a
+      // spent invite back in this panel with a live cancel button.
+      const invitesQuery =
+        role === "convenor"
+          ? db
+              .select({
+                id: project_invites.id,
+                createdBy: project_invites.created_by,
+                token: project_invites.token,
+              })
+              .from(project_invites)
+              .where(
+                and(
+                  eq(project_invites.project_id, project.id),
+                  isNull(project_invites.used_at),
+                  isNull(project_invites.revoked_at),
+                ),
+              )
+          : null;
+      // Cheap full-spectrum unpublished count: entities across ALL five
+      // content types whose updated_at is newer than the project's
+      // last_published_at — the same spectrum computeChangeSummary covers,
+      // without the cost of buildEntityHashes. Before the first publish
+      // (last_published_at == null) there is no baseline, so there is nothing
+      // to count (same posture as the dashboard). Site settings count as one
+      // changed entity if the project_config row was touched since the last
+      // publish (mirrors ChangeSummary's "Site settings" section being
+      // non-empty).
+      const lastPublishedAt = project.last_published_at;
+      const changedQuery = lastPublishedAt
+        ? [
+            db.select({ n: sql<number>`count(*)` }).from(stories)
+              .where(and(eq(stories.project_id, project.id), gt(stories.updated_at, lastPublishedAt))),
+            db.select({ n: sql<number>`count(*)` }).from(objects)
+              .where(and(eq(objects.project_id, project.id), gt(objects.updated_at, lastPublishedAt))),
+            db.select({ n: sql<number>`count(*)` }).from(project_pages)
+              .where(and(eq(project_pages.project_id, project.id), gt(project_pages.updated_at, lastPublishedAt))),
+            db.select({ n: sql<number>`count(*)` }).from(glossary_terms)
+              .where(and(eq(glossary_terms.project_id, project.id), gt(glossary_terms.updated_at, lastPublishedAt))),
+            db.select({ n: sql<number>`count(*)` }).from(project_config)
+              .where(and(eq(project_config.project_id, project.id), gt(project_config.updated_at, lastPublishedAt))),
+          ] as const
+        : null;
+
+      type Read = Parameters<typeof db.batch>[0][number];
+      const reads: [Read, ...Read[]] = [ownersQuery, memberCountsQuery, membersQuery, configQuery];
+      if (invitesQuery) reads.push(invitesQuery);
+      if (changedQuery) reads.push(...changedQuery);
+      const answers = await db.batch(reads);
+      const [ownerRows, memberCountRows, memberRows, configRows] = answers as [
+        Awaited<typeof ownersQuery>,
+        Awaited<typeof memberCountsQuery>,
+        Awaited<typeof membersQuery>,
+        Awaited<typeof configQuery>,
+      ];
+      const inviteRows = (invitesQuery ? answers[4] : []) as Awaited<NonNullable<typeof invitesQuery>>;
+      const changedRows = (changedQuery ? answers.slice(-changedQuery.length) : []) as Array<Array<{ n: number }>>;
+
+      const ownerLoginMap = new Map(ownerRows.map((row) => [row.id, row.github_login]));
+      const countByProject = new Map(memberCountRows.map((r) => [r.project_id, Number(r.n)]));
+      const listed = listableProjects(userProjects);
+      allProjects = listed.map((p) => ({
+        id: p.id,
+        github_repo_full_name: p.github_repo_full_name,
+        userRole: p.userRole,
+        ownerLogin: ownerLoginMap.get(p.user_id) ?? undefined,
+        collaboratorCount: Math.max(0, (countByProject.get(p.id) ?? 1) - 1),
+      }));
 
       sidebarMembers = memberRows.map((m) => ({
         userId: m.userId,
@@ -351,90 +399,43 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         limit: 5,
       };
 
-      // Pending invitations (unused invite rows) so the sidebar can offer
-      // convenors the cancel affordance beside where invites are sent.
-      // Convenor-only: non-convenors never render the section, and the rows
-      // must not ride down in their loader payload either — cancel is
-      // convenor-gated server-side, so collaborators have no reason to see
-      // pending-invite ids or their creators.
-      if (userRole === "convenor") {
-        // `used_at` is the consumed flag, not `used_by`: the latter is
-        // ON DELETE SET NULL, so a redeemer's account deletion would put a
-        // spent invite back in this panel with a live cancel button.
-        const inviteRows = (
-          await db
-            .select({
-              id: project_invites.id,
-              createdBy: project_invites.created_by,
-              token: project_invites.token,
-            })
-            .from(project_invites)
-            .where(
-              and(
-                eq(project_invites.project_id, activeProjectId),
-                isNull(project_invites.used_at),
-                isNull(project_invites.revoked_at),
-              ),
-            )
-        )
-          // Only single-use invitation links are pending invitations. A
-          // reusable course code is standing infrastructure — it would sit
-          // here all term beside a destructive cancel affordance.
-          .filter((row) => isLegacyInviteToken(row.token))
-          .map((row) => ({ id: row.id, createdBy: row.createdBy }));
-        sidebarPendingInvites = inviteRows;
-      }
+      // Only single-use invitation links are pending invitations. A
+      // reusable course code is standing infrastructure — it would sit
+      // here all term beside a destructive cancel affordance.
+      sidebarPendingInvites = inviteRows
+        .filter((row) => isLegacyInviteToken(row.token))
+        .map((row) => ({ id: row.id, createdBy: row.createdBy }));
+
+      // The presence colour is assigned the first time the member opens the
+      // site; later opens read it from their row.
+      const myRow = memberRows.find((m) => m.userId === user.id);
+      presenceColor = myRow?.presenceColor || (await assignPresenceColor(db, project.id, user.id));
 
       // One-time "you've been added" welcome: a collaborator whose membership
       // hasn't been acknowledged yet (welcomed_at null). Convenor name + repo
       // name feed the landing modal; ack stamps welcomed_at via /api/welcome-ack.
-      const myRow = memberRows.find((m) => m.userId === user.id);
       const coordinatorRow = memberRows.find((m) => m.role === "convenor");
       coordinatorName = coordinatorRow?.name || coordinatorRow?.username || null;
-      if (userRole === "collaborator" && myRow && !myRow.welcomedAt) {
-        const convenorRow = memberRows.find((m) => m.role === "convenor");
+      if (role === "collaborator" && myRow && !myRow.welcomedAt) {
         needsWelcome = true;
-        welcomeConvenor = convenorRow?.name || convenorRow?.username || "";
-        welcomeProject =
-          userProjects.find((p) => p.id === activeProjectId)?.github_repo_full_name ?? "";
-        welcomeAccess = await readOwnRepoAccess(db, activeProjectId, user.id);
+        welcomeConvenor = coordinatorRow?.name || coordinatorRow?.username || "";
+        welcomeProject = project.github_repo_full_name;
+        welcomeAccess = await readOwnRepoAccess(db, project.id, user.id);
       }
 
-      // Cheap full-spectrum unpublished count. Counts entities
-      // across ALL five content types whose updated_at is newer than the
-      // project's last_published_at — the same spectrum computeChangeSummary
-      // covers, without the cost of buildEntityHashes. Before the first publish
-      // (last_published_at == null) there is no baseline, so the count is 0
-      // (nothing has been "un-published" yet — same posture as the dashboard).
-      const pubRows = await db
-        .select({ last_published_at: projects.last_published_at })
-        .from(projects)
-        .where(eq(projects.id, activeProjectId))
-        .limit(1);
-      const lastPublishedAt = pubRows[0]?.last_published_at ?? null;
+      unpublishedCount = changedRows.reduce((total, rows) => total + Number(rows[0]?.n ?? 0), 0);
 
-      if (lastPublishedAt) {
-        const pid = activeProjectId;
-        const n = (rows: Array<{ n: number }>) => Number(rows[0]?.n ?? 0);
-        // One COUNT(*) per content type — cheap, mirrors the ChangeSummary
-        // spectrum. Site settings: the project_config row counts as one changed
-        // entity if touched since the last publish (mirrors ChangeSummary's
-        // "Site settings" section being non-empty).
-        const [storyRows, objectRows, pageRows, glossaryRows, settingsRows] = await Promise.all([
-          db.select({ n: sql<number>`count(*)` }).from(stories)
-            .where(and(eq(stories.project_id, pid), gt(stories.updated_at, lastPublishedAt))),
-          db.select({ n: sql<number>`count(*)` }).from(objects)
-            .where(and(eq(objects.project_id, pid), gt(objects.updated_at, lastPublishedAt))),
-          db.select({ n: sql<number>`count(*)` }).from(project_pages)
-            .where(and(eq(project_pages.project_id, pid), gt(project_pages.updated_at, lastPublishedAt))),
-          db.select({ n: sql<number>`count(*)` }).from(glossary_terms)
-            .where(and(eq(glossary_terms.project_id, pid), gt(glossary_terms.updated_at, lastPublishedAt))),
-          db.select({ n: sql<number>`count(*)` }).from(project_config)
-            .where(and(eq(project_config.project_id, pid), gt(project_config.updated_at, lastPublishedAt))),
-        ]);
-
-        unpublishedCount =
-          n(storyRows) + n(objectRows) + n(pageRows) + n(glossaryRows) + n(settingsRows);
+      // pagesUrl derive + lazy heal — pure D1, stays synchronous (feeds TabNav).
+      siteTelarVersion = configRows[0]?.telar_version ?? null;
+      const configUrl = configRows[0]?.url ?? null;
+      const configBaseurl = configRows[0]?.baseurl ?? "";
+      if (configUrl) {
+        const derived = `${configUrl.replace(/\/+$/, "")}${configBaseurl}`.replace(/\/+$/, "");
+        pagesUrl = derived;
+        if (project.github_pages_url !== derived) {
+          await db.update(projects).set({ github_pages_url: derived, updated_at: new Date().toISOString() })
+            .where(eq(projects.id, project.id));
+        }
       }
     }
 
@@ -478,54 +479,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       };
     }
 
-    // Fetch the project's head_sha and repo name
+    // The site's GitHub-derived status and upgrade standing.
     {
-      const projectRows = await db
-        .select({
-          id: projects.id,
-          head_sha: projects.head_sha,
-          github_repo_full_name: projects.github_repo_full_name,
-          github_pages_url: projects.github_pages_url,
-          gh_repo_available: projects.gh_repo_available,
-          gh_remote_head_sha: projects.gh_remote_head_sha,
-          gh_diverged: projects.gh_diverged,
-          gh_diverged_against_sha: projects.gh_diverged_against_sha,
-          gh_checked_at: projects.gh_checked_at,
-          installation_id: projects.installation_id,
-          gh_workflows_write_missing: projects.gh_workflows_write_missing,
-          gh_install_target_type: projects.gh_install_target_type,
-          kind: projects.kind,
-          parent_project_id: projects.parent_project_id,
-        })
-        .from(projects)
-        .where(eq(projects.id, activeProjectId));
+      const project = site.active!.project;
+      const siteVersion = siteTelarVersion;
 
-      const project = projectRows[0];
-      pagesUrl = project?.github_pages_url ?? null;
-      sidebarIsCourseProject = project?.kind === "course";
-      showCourseTab = mayUseCourses(user) && (await hasCourseStanding(db, project, user.id));
-
-      if (project && project.github_repo_full_name) {
-        repoFullName = project.github_repo_full_name;
-        // pagesUrl derive + lazy heal — pure D1, stays synchronous (feeds TabNav).
-        const configRows = await db.select({
-          telar_version: project_config.telar_version,
-          url: project_config.url,
-          baseurl: project_config.baseurl,
-        }).from(project_config).where(eq(project_config.project_id, activeProjectId));
-        const siteVersion = configRows[0]?.telar_version ?? null;
-        siteTelarVersion = siteVersion;
-        const configUrl = configRows[0]?.url ?? null;
-        const configBaseurl = configRows[0]?.baseurl ?? "";
-        if (configUrl) {
-          const derived = `${configUrl.replace(/\/+$/, "")}${configBaseurl}`.replace(/\/+$/, "");
-          pagesUrl = derived;
-          if (project.github_pages_url !== derived) {
-            await db.update(projects).set({ github_pages_url: derived, updated_at: new Date().toISOString() })
-              .where(eq(projects.id, project.id));
-          }
-        }
-
+      if (project.github_repo_full_name) {
         // GitHub-derived status: read from the D1 cache — never call GitHub on the request path.
         repoUnavailable = project.gh_repo_available === 0;
         headDiverged = deriveHeadDiverged(project, project.head_sha);
