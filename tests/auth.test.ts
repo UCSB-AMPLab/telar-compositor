@@ -44,7 +44,6 @@ interface FakeUserRow {
   encrypted_refresh_token: string;
   access_token_expires_at: string;
   refresh_token_expires_at: string;
-  github_plan: string | null;
   course_access: boolean;
   ui_locale: string | null;
   last_seen_release: string | null;
@@ -65,7 +64,6 @@ function makeUser(overrides: Partial<FakeUserRow> = {}): FakeUserRow {
     encrypted_refresh_token: "encrypted-refresh-token",
     access_token_expires_at: minutesFromNow(60), // valid for 60 min
     refresh_token_expires_at: minutesFromNow(60 * 24 * 180), // 180 days
-    github_plan: null,
     course_access: false,
     ui_locale: null,
     last_seen_release: null,

@@ -53,13 +53,10 @@ const UNDECLARED_UNIQUE: Record<string, string[]> = {
  * Columns the database still has and `schema.ts` deliberately does not
  * declare. Drizzle names every declared column in whole-row selects and
  * inserts, and migrations run before the new worker is live, so a column
- * leaves the declaration in one release and the table in a later one.
- * `users.github_plan`: the migration that drops it follows
- * a deploy of the worker that no longer declares it, and removes this entry.
+ * leaves the declaration in one release and the table in a later one. Between
+ * the two it is listed here, by table.
  */
-const UNDECLARED_COLUMNS: Record<string, string[]> = {
-  users: ["github_plan"],
-};
+const UNDECLARED_COLUMNS: Record<string, string[]> = {};
 
 /** Tables SQLite keeps for itself, which no schema declares. */
 const INTERNAL_TABLES = /^sqlite_|^__drizzle/;
