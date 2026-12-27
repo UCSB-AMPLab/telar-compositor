@@ -47,6 +47,7 @@ import { recordError } from "~/lib/error-capture";
 import { githubHeaders } from "~/lib/github.server";
 import { dispatchWorkflow, getJobSteps, mapStepsToBuildPhases } from "~/lib/commit.server";
 import { bumpProjectHeadFrom } from "~/lib/github-status.server";
+import { replaceCommittedObjectId } from "~/lib/committed-object-ids.server";
 import type { WorkflowRun } from "~/lib/commit.server";
 import { resolveProjectToken } from "~/lib/github-app.server";
 import { deleteObjectWithRecord } from "~/lib/object-repo-delete.server";
@@ -512,6 +513,13 @@ async function deleteFromRepositoryAndDocument(
     } catch (err) {
       console.error(`delete-object: head bump failed after ${result.headSha}`, err);
     }
+  }
+  // With no commit, the repository already held nothing for the object, as
+  // when an earlier deletion landed and its answer was lost.
+  try {
+    await replaceCommittedObjectId(db, resolved.project.id, target.object_id);
+  } catch (err) {
+    console.error("delete-object: committed object ids write failed", err);
   }
   return { ok: true, pending: result.pending };
 }

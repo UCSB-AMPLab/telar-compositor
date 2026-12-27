@@ -52,6 +52,7 @@ import { makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
 import { siteSheetFileAt } from "~/lib/site-sheets.server";
 import { hasPaddedId, legacyPairingRef, legacyRespellings } from "~/lib/legacy-object-ids.server";
 import { StaleHeadError } from "~/lib/commit.server";
+import { recordLandedOperation } from "~/lib/committed-object-ids.server";
 import { repairSiteConfig } from "~/lib/config-repair.server";
 import { isGoogleSheetsOn } from "~/lib/pyyaml";
 import {
@@ -719,6 +720,7 @@ async function completeOne(
     return "failed";
   }
   if (plan.apply.length > 0) touched.applied = true;
+  await recordLandedOperation(db, projectId, row, plan.apply, row.kind === "rename" ? parseRenamePayload(row) : []);
   if (plan.held.length > 0 && !plan.expired) return "kept";
   if (plan.held.length > 0) {
     console.error(

@@ -22,6 +22,7 @@
  * @version v1.5.8-beta
  */
 
+import { withCommittedRemovals, type CommittedObjectIds } from "~/lib/committed-object-ids.server";
 import { glossarySheetOrder } from "~/lib/glossary-order.server";
 import { isParkingKey } from "~/lib/parking-key";
 import { opensKeptTerm, sharedGlossaryAddresses } from "~/lib/glossary-addresses";
@@ -202,7 +203,7 @@ export const ENTITY_HASHES_VERSION = 4;
  * fallback in commit 19d6ed0; under-reporting hides real edits, which is
  * the worse failure mode).
  */
-export interface EntityHashes {
+export interface EntityHashes extends CommittedObjectIds {
   /**
    * Hash format version. See ENTITY_HASHES_VERSION above for semantics.
    * A stored snapshot whose `version` differs from the current constant
@@ -245,7 +246,7 @@ export interface EntityHashes {
   objectOrder: string;
 }
 
-export interface PublishSnapshot {
+export interface PublishSnapshot extends CommittedObjectIds {
   /** Non-draft story_ids published in the last commit */
   story_ids: string[];
   /**
@@ -2249,7 +2250,10 @@ function firstPublishEntities(
   const hashes = currentState.entityHashes;
   return {
     stories: since(currentState.stories, (s) => s.story_id, (story_id) => ({ story_id, title: null }), hashes.stories, baseline.stories),
-    objects: since(currentState.objects, (o) => o.object_id, (object_id) => ({ object_id, title: null }), hashes.objects, baseline.objects),
+    objects: withCommittedRemovals(
+      since(currentState.objects, (o) => o.object_id, (object_id) => ({ object_id, title: null }), hashes.objects, baseline.objects),
+      currentState.objects, baseline, (object_id) => ({ object_id, title: null }),
+    ),
     pages: since(currentState.pages, (p) => p.slug, (slug) => ({ slug, title: null }), hashes.pages, baseline.pages),
     glossary: since(currentState.glossary, (g) => g.term_id, (term_id) => ({ term_id, title: null }), hashes.glossary, baseline.glossary),
   };
@@ -2306,7 +2310,7 @@ export function computeChangeSummary(
     backCompat,
   });
 
-  const objectsDiff = diffEntities({
+  const objectsDiff = withCommittedRemovals(diffEntities({
     current: currentState.objects,
     idOf: (o) => o.object_id,
     toDeleted: (id) => ({ object_id: id, title: null }),
@@ -2314,7 +2318,7 @@ export function computeChangeSummary(
     snapshotHashes: snapshotEntityHashes?.objects ?? {},
     legacyIds: snapshot.object_ids,
     backCompat,
-  });
+  }), currentState.objects, snapshot, (object_id) => ({ object_id, title: null }));
 
   const pagesDiff = diffEntities({
     current: currentState.pages,

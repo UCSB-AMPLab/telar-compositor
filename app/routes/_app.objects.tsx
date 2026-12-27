@@ -92,6 +92,7 @@ import { decrypt } from "~/lib/crypto.server";
 import { getFileContent, getFileOnDefaultBranch, getRepoHead } from "~/lib/github.server";
 import { holdOperationLease } from "~/lib/operation-lease.server";
 import { bumpObjectsReadFrom, bumpProjectHeadFrom } from "~/lib/github-status.server";
+import { recordCommittedObjectIds } from "~/lib/committed-object-ids.server";
 import { generateUniqueObjectSlug, slugify } from "~/lib/slugify";
 import { uploadIdFor } from "~/lib/object-upload-id";
 import {
@@ -135,11 +136,23 @@ function objectsReadShaOf(project: { objects_read_sha?: string | null }): string
 }
 
 /**
+ * The ids to record for a commit. Objects whose registration has not finished
+ * are left out: D1 lacks them, so the Publish page would name them as removed.
+ * The completion that registers them records them (`recordLandedOperation`).
+ */
+function idsToRecord(written: string[], added: readonly PendingObject[], registration: RegistrationResult): string[] {
+  if (registration.ok) return written;
+  const waiting = new Set(added.map((o) => o.object_id));
+  return written.filter((id) => !waiting.has(id));
+}
+
+/**
  * Record a landed objects commit: head_sha only from the commit it was built
  * on, since a parent other than the recorded head is a GitHub edit the
  * Compositor has not read, and objects_read_sha from the record the commit's
  * check compared against, since the commit's objects.csv is the one it wrote
- * from D1. Made under the objects lease the commit was made under, before it
+ * from D1, and the ids that sheet holds, which the Publish page needs to name
+ * a later removal. Made under the objects lease the commit was made under, before it
  * is released. Best-effort: the commit has landed, so a D1 failure here must
  * not report it as failed.
  */
@@ -147,6 +160,7 @@ async function recordObjectsCommit(
   db: ReturnType<typeof getDb>,
   projectId: number,
   heads: { parent: string; readSha: string | null; committed: string },
+  objectIds: readonly string[],
   label: string,
 ): Promise<void> {
   try {
@@ -158,6 +172,11 @@ async function recordObjectsCommit(
     await bumpObjectsReadFrom(db, projectId, heads.readSha, heads.committed);
   } catch (err) {
     console.error(`${label}: objects_read_sha write failed after commit`, err);
+  }
+  try {
+    await recordCommittedObjectIds(db, projectId, objectIds);
+  } catch (err) {
+    console.error(`${label}: committed object ids write failed after commit`, err);
   }
 }
 
@@ -636,7 +655,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         // it applied under the same lease, and the two move the same columns.
         await recordObjectsCommit(db, uploadActiveProject.id, {
           parent: uploadHead, readSha: uploadReadSha, committed: commitResult.newHeadSha,
-        }, "upload-image");
+        }, idsToRecord(uploadAllObjectsForCsv.map((o) => o.object_id), uploadPendingObjects, registration), "upload-image");
         return { commitResult, registration, operationId: uploadOpId };
       });
       if (uploaded.refused) {
@@ -741,6 +760,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       // The record the commit's check compared GitHub's object rows against.
       const commitReadSha = objectsReadShaOf(activeProject);
       let pendingObjects: PendingObject[] = [];
+      let committedIds: string[] = [];
       let commitRegistration!: RegistrationResult;
       // The record of this commit's objects, when it carries any.
       let commitOpId: number | null = null;
@@ -828,6 +848,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       ];
 
       // The existing CSV's comment and instruction rows are preserved.
+      committedIds = allObjectsForCsv.map((o) => o.object_id);
       const csvContent = serializeObjectsCsv(allObjectsForCsv.map(dbObjectToCsvRow), commitCsv.existingCsv);
 
       const files: Array<{ path: string; content: string }> = [
@@ -908,7 +929,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
       await recordObjectsCommit(db, activeProject.id, {
         parent: commitParent, readSha: commitReadSha, committed: commitResult.newHeadSha,
-      }, "commit-objects");
+      }, idsToRecord(committedIds, pendingObjects, commitRegistration), "commit-objects");
 
       // Post-commit: the sheets-flag and site-URL repairs reach D1 only once
       // the commit carrying them has landed, so a refused or failed commit
