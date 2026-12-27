@@ -621,6 +621,9 @@ function ScanNotMadeNote({ failed, onRetry }: { failed: boolean; onRetry: () => 
   );
 }
 
+/** The list is empty until the document arrives, which does not mean the site has no pages. */
+const knownToHaveNoPages = (awaitingDocument: boolean, listed: number) => !awaitingDocument && listed === 0;
+
 export default function PagesPage({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation("pages");
   const { t: tCommon } = useTranslation("common");
@@ -693,13 +696,14 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // render WHEN displayPages is empty. Mount-trigger pattern mirrors
   // _app.objects.tsx:1347-1350. Guarded by ref to avoid re-firing.
   // ------------------------------------------------------------------
+  const siteHasNoPages = knownToHaveNoPages(awaitingDocument, displayPages.length);
   useEffect(() => {
     if (repoScanRequestedRef.current) return;
-    if (displayPages.length > 0) return;
+    if (!siteHasNoPages) return;
     repoScanRequestedRef.current = true;
     repoScanFetcher.submit({ intent: "scan-repo-pages" }, { method: "post" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayPages.length]);
+  }, [siteHasNoPages]);
 
   // A scan that failed in transit is asked again while the list is empty, so
   // the import banner appears once the connection returns.
@@ -1303,7 +1307,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // the two-column shell (rather than replacing the whole view) so the pinned
   // Home row stays editable in-place.
   const { pages: scannedPages, warnings: scanWarnings } = scanned(repoScanFetcher.data);
-  const showImportVariant = displayPages.length === 0 && scannedPages.length > 0;
+  const showImportVariant = siteHasNoPages && scannedPages.length > 0;
   // The scan could not be made: an empty list is not the answer.
   const scanFailed = scanCouldNotBeMade(displayPages.length, repoScanFetcher.data);
 

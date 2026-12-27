@@ -53,6 +53,7 @@ vi.mock("~/lib/glossary-kinds.server", () => ({ readGlossaryKinds: vi.fn() }));
 
 import ConfigPage from "~/routes/_app.config";
 import GlossaryPage from "~/routes/_app.glossary";
+import PagesPage from "~/routes/_app.pages";
 import { HomepageEditor } from "~/components/features/pages/HomepageEditor";
 import { InlineConfig } from "~/components/features/onboarding/InlineConfig";
 import { StepSidebar } from "~/components/features/editor/StepSidebar";
@@ -525,6 +526,38 @@ describe("the glossary before its document has arrived", () => {
     expect(add.disabled).toBe(false);
     fireEvent.click(add);
     expect(ops.addGlossaryTerm).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5b. Pages offers an import only once the document says there are no pages
+// ---------------------------------------------------------------------------
+
+describe("the offer to import the repository's pages", () => {
+  it("waits for the document: none is made while it loads, and one is once it arrives empty", async () => {
+    const doc = new Y.Doc();
+    const provider = makeProvider();
+    setCollab(doc, provider);
+    collab.ops = { canDelete: () => true };
+    const scan = vi.fn(() => ({ ok: true, intent: "scan-repo-pages", pages: [{ slug: "about", title: "About" }], warnings: [] }));
+    const project = { id: 42, github_pages_url: null, last_synced_at: null };
+    const landingData = {
+      project,
+      config: { lang: "en", title: "T", description: "D", featured_count: 4 },
+      landing: { welcome_body: null, stories_heading: null, stories_intro: null, objects_heading: null, objects_intro: null },
+      stories: [], storyStepCounts: {}, storyCoverMap: {}, objects: [], siteBaseUrl: null,
+    };
+    const loaderData = { project, pages: [], currentUserId: 1, userRole: "convenor", members: [], landingData };
+    const Page = PagesPage as unknown as React.ComponentType<{ loaderData: unknown }>;
+    const Stub = createRoutesStub([{ path: "/pages", action: scan, Component: () => <Page loaderData={loaderData} /> }]);
+    render(<Stub initialEntries={["/pages"]} />);
+    await settle();
+    expect(scan).not.toHaveBeenCalled();
+    expect(screen.queryByText("About")).toBeNull();
+
+    sync(provider);
+    expect(await screen.findByText("About")).toBeTruthy();
+    expect(scan).toHaveBeenCalledTimes(1);
   });
 });
 
