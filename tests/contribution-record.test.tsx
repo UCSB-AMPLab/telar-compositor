@@ -15,7 +15,7 @@
  * ConnectedSitesCard-open-switch.test.tsx, because the writing legend is only
  * checkable through the value i18next would have interpolated.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";

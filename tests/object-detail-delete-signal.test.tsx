@@ -19,7 +19,7 @@
  * delete op, so the assertion that the page writes nothing is about what the
  * document holds afterwards.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

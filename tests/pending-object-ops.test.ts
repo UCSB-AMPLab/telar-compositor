@@ -9,7 +9,7 @@
  * completed only when the sheet read at the caller's head is evidence that it
  * did, and dropped once it is older than the longest a lease is held.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

@@ -32,7 +32,7 @@
  * Both direct dispatches, the converted markdown and the plain-text fallback,
  * bypass CodeMirror's clipboard input filters, so each runs `cleanText` itself.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { awaitsDocument } from "~/components/ui/markdown-editor/refuse-locked-edits";

@@ -25,7 +25,7 @@
  * in the database when a column is omitted. A column can honestly have one,
  * the other, or both.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, expect, it, beforeAll, afterAll } from "vitest";

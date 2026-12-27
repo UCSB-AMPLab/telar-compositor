@@ -8,7 +8,7 @@
  * door a live account has to staying shut on the tombstone: signing in, an
  * old cookie, an invite by username, and any membership at all.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";

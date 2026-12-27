@@ -20,7 +20,7 @@
  *     make a solo student's site look convened-with-collaborators and
  *     block their own account deletion.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";

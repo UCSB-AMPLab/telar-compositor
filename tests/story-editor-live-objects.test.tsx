@@ -8,7 +8,7 @@
  * in-memory loader, as object-id-story-route.test.tsx mounts it; the loader
  * holds no objects and the document receives one after the mount.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

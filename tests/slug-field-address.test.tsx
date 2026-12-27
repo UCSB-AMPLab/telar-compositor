@@ -8,7 +8,7 @@
  * accepted one first warns that links to the old address stop working and
  * changes nothing until the author confirms.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
