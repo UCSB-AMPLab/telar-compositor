@@ -61,6 +61,7 @@ import { useCollaborationContext, useSetAwarenessLocation, FALLBACK_HIGHLIGHT_CO
 import { useStructuralOps } from "~/hooks/use-structural-ops";
 import { useYjsArraySync } from "~/hooks/use-yjs-array-sync";
 import { useProviderSynced } from "~/hooks/use-provider-synced";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { editorObjectFromYMap, liveEditorObjects } from "~/lib/story-editor-objects";
 import { compareByOrderKey, orderedMaps, readOrderKey } from "~/lib/field-order";
 import { useToast } from "~/hooks/use-toast";
@@ -749,6 +750,7 @@ export default function StoryEditorPage({ loaderData }: Route.ComponentProps) {
   const { ydoc, provider, remoteCollaborators, undoManager, isPublishing } = useCollaborationContext();
   const setAwarenessLocation = useSetAwarenessLocation();
   const ops = useStructuralOps(currentUserId, userRole);
+  const awaitingDocument = useAwaitingDocument();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1562,7 +1564,7 @@ export default function StoryEditorPage({ loaderData }: Route.ComponentProps) {
       titleYText: getYText(layer._yMap, "title"),
       contentYText: getYText(layer._yMap, "content"),
       buttonLabelYText: getYText(layer._yMap, "button_label"),
-      canDelete: canDelete && (useYjs && layer._yMap ? ops!.canDelete(layer._yMap) : true),
+      canDelete: canDelete && !awaitingDocument && (useYjs && layer._yMap ? ops!.canDelete(layer._yMap) : true),
       writeUnsaved: layer.writeUnsaved,
       deleteTooltip,
     };
@@ -1628,7 +1630,7 @@ export default function StoryEditorPage({ loaderData }: Route.ComponentProps) {
         sectionTitles,
         onToggleShowSections: handleToggleShowSections,
         storyIds: documentStoryIds(),
-        canRenameId: mayRenameStory(storyYMap, ops),
+        canRenameId: mayRenameStory(storyYMap, ops) && !awaitingDocument,
         onRenameId: handleRenameStoryId,
       }}
       stepIndex={activeStepIndex}

@@ -224,11 +224,12 @@ describe("the story route's objects", () => {
     act(() => doc.getArray<Y.Map<unknown>>("objects").delete(0, 1));
     expect(await pickerTitles()).toHaveLength(0);
   });
-  it("lists the loader's objects in the picker before the document has synced", async () => {
+  it("holds the object change until the document has synced, and reads the loader's objects meanwhile", async () => {
     fixture = { ...fixture, objects: [FILM_ROW] as never[] };
     provider = makeProvider(false);
     await mountEditor("/stories/s1?step=1");
-    expect(await pickerTitles()).toHaveLength(1);
+    expect((screen.getAllByLabelText("viewer.change_object")[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryAllByText(/media\.media_type_video/).length).toBeGreaterThan(0);
   });
   it("stops offering a loader object the synced document does not hold", async () => {
     fixture = { ...fixture, objects: [FILM_ROW] as never[] };

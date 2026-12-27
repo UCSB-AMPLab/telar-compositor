@@ -138,7 +138,7 @@ describe("the Pages route", () => {
   const route = readFileSync(join(__dirname, "../app/routes/_app.pages.tsx"), "utf8");
 
   it("gates the address on editing a page, as the title and body are, not on deleting it", () => {
-    expect(route).toMatch(/<SlugField[^>]*canChange=\{useYjs\}/s);
+    expect(route).toMatch(/<SlugField[^>]*canChange=\{useYjs && !awaitingDocument\}/s);
     expect(route).not.toMatch(/<SlugField[^>]*canDeletePage/s);
   });
 

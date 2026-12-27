@@ -1,6 +1,7 @@
 {
   "app_name": "Compositor de Telar",
   "loading": "Cargando...",
+  "loading_document": "Cargando tu sitio…",
   "error": "Algo salió mal",
   "learn_more": "Conoce más",
   "footer": {

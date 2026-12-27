@@ -35,9 +35,10 @@
  * the editor to be edited, and without a Y.Text saved through the stage's
  * owner of layer content (`contentDrafts`), which outlives the panel.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
@@ -128,6 +129,7 @@ export function LayerPanel({
   onOpenDoc,
 }: LayerPanelProps) {
   const { t } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   const isLayer1 = layer.layer_number === 1;
   const titleTarget = `layer:${layer.key}:title`;
 
@@ -175,7 +177,7 @@ export function LayerPanel({
             {layer2 ? (
               <Layer2Button layer2={layer2} fields={fields} siteLang={siteLang} onOpen={onOpenLayer2} />
             ) : (
-              <button type="button" className="stage-panel-add" onClick={onCreateLayer2}>
+              <button type="button" className="stage-panel-add" onClick={onCreateLayer2} disabled={awaitingDocument}>
                 {t("layer.add_further_panel")}
               </button>
             )}

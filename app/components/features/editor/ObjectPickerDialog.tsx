@@ -8,7 +8,7 @@
  * For self-hosted IIIF objects (no stored thumbnail), resolves thumbnails
  * from info.json via useIiifThumbnail.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useState } from "react";
@@ -17,6 +17,7 @@ import { ImageOff, Search } from "lucide-react";
 import { Dialog } from "~/components/ui/Dialog";
 import { useIiifThumbnail } from "~/lib/use-iiif-thumbnail";
 import { thumbnailInfoJsonUrl } from "~/lib/object-id";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 
 interface ObjectInfo {
   object_id: string;
@@ -52,6 +53,7 @@ function ObjectCard({
   onSelect: (objectId: string) => void;
 }) {
   const { t } = useTranslation("common");
+  const awaitingDocument = useAwaitingDocument();
   // For self-hosted objects without a stored thumbnail, resolve from info.json
   const infoJsonUrl = thumbnailInfoJsonUrl(
     { objectId: obj.object_id, thumbnail: obj.thumbnail, imageAvailable: obj.image_available, sourceUrl: obj.source_url },
@@ -70,6 +72,7 @@ function ObjectCard({
     <button
       type="button"
       onClick={() => onSelect(obj.object_id)}
+      disabled={awaitingDocument}
       className={`group flex flex-col overflow-hidden rounded-lg border-2 text-left transition-colors hover:border-anil ${
         isSelected
           ? "border-anil bg-anil/10"

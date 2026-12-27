@@ -28,9 +28,10 @@
  *
  * A step with no panel offers to add one where its button would be.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import {
   useEffect,
   useId,
@@ -670,12 +671,14 @@ function PanelButton({
   | "saveErrorMessage"
 > & { recoveryKey?: string }) {
   const { t } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   if (!layer1) {
     return (
       <button
         type="button"
         onClick={onCreateLayer}
-        className="px-5 py-2 border-2 border-dashed border-gray-300 text-gray-500 font-heading text-sm rounded-full hover:border-charcoal hover:text-charcoal transition-colors"
+        disabled={awaitingDocument}
+        className="px-5 py-2 border-2 border-dashed border-gray-300 text-gray-500 font-heading text-sm rounded-full hover:border-charcoal hover:text-charcoal transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {t("layer.add_panel")}
       </button>

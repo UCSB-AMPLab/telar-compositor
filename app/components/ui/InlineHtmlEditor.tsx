@@ -21,7 +21,7 @@
  * field's focus scope (focus-scope.ts), so focus moving into it keeps the
  * field in edit mode.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,6 +32,7 @@ import { defaultKeymap } from "@codemirror/commands";
 import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { sanitiseInlineHtml } from "~/lib/sanitise-html";
 import { wrapHtml, insertHtmlLink, type LinkSnapshot } from "~/components/ui/html-commands";
 import { LinkPopover } from "~/components/ui/markdown-editor/LinkPopover";
@@ -86,8 +87,9 @@ export function InlineHtmlEditor({
 }: InlineHtmlEditorProps) {
   const { t } = useTranslation("editor");
   const { provider, isPublishing } = useCollaborationContext();
-  // One lock for both reasons the field can be closed to writing.
-  const locked = isPublishing || !editable;
+  const awaitingDocument = useAwaitingDocument();
+  // One lock for the reasons the field can be closed to writing: a publish, a read-only role, a document that has not arrived.
+  const locked = isPublishing || !editable || awaitingDocument;
   const [mounted, setMounted] = useState(false);
   const [editing, setEditing] = useState(false);
   // Live value, mirrored from the Y.Text so the render reflects remote edits

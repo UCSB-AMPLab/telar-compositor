@@ -25,7 +25,7 @@
  * A caller that must keep the text across the field unmounting passes the
  * `binding` it holds instead of letting the field bind `yText` itself.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -34,6 +34,7 @@ import * as Y from "yjs";
 import { useCollaborativeText, type CollaborativeText } from "~/hooks/use-collaborative-text";
 import { useSettleShownValue } from "~/hooks/use-settle-shown-value";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 
 /** How the author finished with a field. */
 export type DoneReason = "blur" | "escape";
@@ -144,6 +145,7 @@ export function InlineTextField({
   const boxRef = useRef<HTMLInputElement | null>(null);
   const settle = useSettleShownValue(boxRef, value, text);
   const { isPublishing, remoteCollaborators, provider, lastEditorByField } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
   const [isHovered, setIsHovered] = useState(false);
 
   // Compute which remote users are editing this specific field
@@ -225,6 +227,7 @@ export function InlineTextField({
         size={grow ? Math.max(1, (value || placeholder || "").length) : undefined}
         placeholder={placeholder}
         disabled={isPublishing}
+        readOnly={awaitingDocument}
         aria-disabled={isPublishing || undefined}
         aria-invalid={error || undefined}
         className={`${grow ? "max-w-full" : "w-full"} bg-transparent transition-colors ${borderClass} ${errorBorderClass} ${isPublishing ? "text-fg-disabled cursor-not-allowed" : ""} ${inputClassName} ${className}`}

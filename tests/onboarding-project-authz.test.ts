@@ -46,7 +46,10 @@ function makeDbMock(existingRow: Record<string, unknown> | undefined) {
         where: vi.fn(() =>
           Object.assign(
             Promise.resolve(existingRow ? [existingRow] : ([] as unknown[])),
-            { get: vi.fn(async () => existingRow) },
+            {
+              get: vi.fn(async () => existingRow),
+              limit: vi.fn(async () => (existingRow ? [existingRow] : [])),
+            },
           ),
         ),
       })),

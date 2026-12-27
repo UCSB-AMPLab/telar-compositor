@@ -66,6 +66,8 @@ import { Button } from "~/components/ui/Button";
 import { DocsLink } from "~/components/ui/DocsLink";
 import { InlineHtmlEditor } from "~/components/ui/InlineHtmlEditor";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { detectThemeAlert } from "~/lib/theme-recognition";
 import { getYText } from "~/lib/yjs-helpers";
 import { SiteField, useSiteFetcher } from "~/lib/page-site";
@@ -520,19 +522,20 @@ function updateYText(yConfig: Y.Map<unknown>, key: string, value: string) {
  * in the Y.Doc and the Durable Object would snapshot that straight into D1.
  */
 function syncFormToYjs(
-  form: HTMLFormElement,
+  fd: FormData,
   yConfig: Y.Map<unknown>,
   canWrite: (name: string) => boolean,
 ) {
-  const fd = new FormData(form);
+  // A field the form did not carry is left as the document has it.
+  const canWriteField = (name: string) => canWrite(name) && fd.has(name);
   const textFields = ["title", "description", "author", "email"];
   for (const key of textFields) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     updateYText(yConfig, key, fd.get(key) as string);
   }
   const scalarStrings = ["lang", "baseurl", "url", "theme", "logo", "story_key"];
   for (const key of scalarStrings) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, fd.get(key) as string);
   }
   const booleans = [
@@ -541,11 +544,11 @@ function syncFormToYjs(
     "show_sample_on_homepage", "collection_mode", "skip_stories",
   ];
   for (const key of booleans) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, fd.get(key) === "true");
   }
   for (const key of NUMBER_CONFIG_FIELDS) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, featuredCountYValue((fd.get(key) as string | null) ?? ""));
   }
 }
@@ -616,7 +619,12 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
   const [confirmLeave, setConfirmLeave] = useState(false);
   const navigation = useNavigation();
   const { isPublishing, ydoc } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
   const formRef = useRef<HTMLFormElement>(null);
+  // The document the form was submitted under, and the answer already
+  // mirrored: an answer is mirrored once, into that document.
+  const submittedRef = useRef<{ ydoc: typeof ydoc } | null>(null);
+  const mirroredRef = useRef<unknown>(null);
 
   // The save is a `<Form>`, whose answer reaches this route alone, so the
   // layout's watcher never sees its refusal; the notice is shown from here.
@@ -643,9 +651,13 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setShowSaved(false), 2000);
 
-      const yConfig = ydoc?.getMap<unknown>("config");
-      if (yConfig && formRef.current) {
-        syncFormToYjs(formRef.current, yConfig, canEditField);
+      const submitted = submittedRef.current;
+      if (submitted && mirroredRef.current !== actionData) {
+        mirroredRef.current = actionData;
+        const yConfig = submitted.ydoc === ydoc ? ydoc?.getMap<unknown>("config") : null;
+        // The form as it is now: a field changed while the save was on its way
+        // is already in the document, and keeps its newer value.
+        if (yConfig && formRef.current) syncFormToYjs(new FormData(formRef.current), yConfig, canEditField);
       }
     }
     return () => {
@@ -785,7 +797,12 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
         />
       )}
 
-      <Form method="post" ref={formRef} onSubmit={() => { dirtyRef.current = false; }}>
+      <DocumentLoadingNote className="mb-4" />
+
+      <Form method="post" ref={formRef} onSubmit={() => {
+        dirtyRef.current = false;
+        submittedRef.current = { ydoc };
+      }}>
         <SiteField />
         {/* A disabled fieldset disables every descendant control natively, so
             the inputs, toggles, swatches and Save button are inert for a
@@ -799,8 +816,11 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
             hold the convenor-only fields. Each is marked read-only where it
             sits, so the explanation reaches the field it belongs to. Note that
             a disabled control submits NOTHING, which is why the action drops
-            those fields rather than reading them back as empty. */}
-        <fieldset disabled={!hasEditingRights} className="m-0 min-w-0 border-0 p-0">
+            those fields rather than reading them back as empty. The same outer
+            fieldset holds every field until the shared document has arrived:
+            these fields live in it, and a value saved before it arrives is
+            written back over by the document's own. */}
+        <fieldset disabled={!hasEditingRights || awaitingDocument} className="m-0 min-w-0 border-0 p-0">
         {/* 1. Site Settings */}
         <ConfigSection title={t("sections.site_settings.title")}>
           <FieldWithHelp

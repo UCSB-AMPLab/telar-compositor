@@ -18,7 +18,7 @@
  * opened under, which is what lets the route refuse a choice whose target moved
  * while the dialog was open.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, ImageOff, X } from "lucide-react";
 import { Dialog } from "~/components/ui/Dialog";
 import { useModalFocus } from "~/lib/modal-focus";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { formatPageNumber, pageValues } from "~/lib/iiif-pages";
 import type { ManifestPage } from "~/lib/iiif-pages";
 import { thumbnailUrlFromInfo } from "~/lib/use-iiif-thumbnail";
@@ -75,6 +76,7 @@ function PageTile({
   onChoose: (page: number) => void;
 }) {
   const { t, i18n } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   const [resolved, setResolved] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -110,6 +112,7 @@ function PageTile({
     <button
       type="button"
       onClick={() => onChoose(number)}
+      disabled={awaitingDocument}
       aria-current={isSaved ? "true" : undefined}
       className={`group flex flex-col overflow-hidden rounded-lg border-2 text-left transition-colors hover:border-anil ${
         isSaved ? "border-anil bg-anil/10" : "border-gray-100 bg-white hover:bg-gray-50"
@@ -172,6 +175,7 @@ function PageChooserBody({
 }: Omit<PageChooserDialogProps, "open"> & { session: PageChooserSession }) {
   const { t, i18n } = useTranslation("editor");
   const { t: tCommon } = useTranslation("common");
+  const awaitingDocument = useAwaitingDocument();
   const titleId = useId();
   const errorId = useId();
   const numberBoxRef = useRef<HTMLInputElement>(null);
@@ -191,6 +195,7 @@ function PageChooserBody({
   });
 
   const choose = (page: number) => {
+    if (awaitingDocument) return;
     onChoose(page, session);
     onClose();
   };
@@ -276,6 +281,7 @@ function PageChooserBody({
             <button
               type="button"
               onClick={submitEntry}
+              disabled={awaitingDocument}
               className="px-4 py-2 bg-anil text-charcoal rounded-full font-heading font-semibold text-xs uppercase tracking-wider hover:bg-anil/80 transition-colors"
             >
               {t("page_chooser.go")}

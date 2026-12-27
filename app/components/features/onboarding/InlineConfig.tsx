@@ -3,7 +3,10 @@
  *
  * Shows essential config fields only: Site Settings (title, language, theme)
  * and Hosting (URL, baseurl). Pre-populated from importResult.configFields.
- * Submits via fetcher with intent="save_config".
+ * Submits via fetcher with intent="save_config"; a save that fails is said so
+ * and keeps what was typed.
+ *
+ * @version v1.5.8-beta
  */
 
 import { useState } from "react";
@@ -29,7 +32,9 @@ export function InlineConfig({ configFields, projectId, themes, onSaved, classNa
   const [url, setUrl] = useState(String(configFields.url ?? ""));
   const [baseurl, setBaseurl] = useState(String(configFields.baseurl ?? ""));
 
+  const [requestFailed, setRequestFailed] = useState(false);
   const isSaving = fetcher.state !== "idle";
+  const saveFailed = requestFailed || (!isSaving && fetcher.data?.saved === false);
 
   // Detect save success and call onSaved
   if (fetcher.data?.saved && !isSaving) {
@@ -45,7 +50,8 @@ export function InlineConfig({ configFields, projectId, themes, onSaved, classNa
     formData.set("lang", lang);
     formData.set("url", url);
     formData.set("baseurl", baseurl);
-    fetcher.submit(formData, { method: "post", action: "/onboarding" });
+    setRequestFailed(false);
+    fetcher.submit(formData, { method: "post", action: "/onboarding" }).catch(() => setRequestFailed(true));
   };
 
   return (
@@ -130,6 +136,12 @@ export function InlineConfig({ configFields, projectId, themes, onSaved, classNa
             </p>
           </div>
         </div>
+
+        {saveFailed && (
+          <p role="alert" className="font-body text-sm text-red-700">
+            {t("step_done.continue_failed")}
+          </p>
+        )}
 
         <div className="flex justify-end">
           <Button type="submit" variant="primary" loading={isSaving}>

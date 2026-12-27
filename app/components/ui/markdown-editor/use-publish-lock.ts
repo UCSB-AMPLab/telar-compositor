@@ -5,23 +5,30 @@
  * (use-pending-layers.ts). The lock lives in a readOnly compartment the view
  * is created with, and is set again for each view a Y.Text re-creates.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, type RefObject } from "react";
-import { EditorState, type Compartment } from "@codemirror/state";
+import type { Compartment } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type * as Y from "yjs";
+import { editorLock } from "~/components/ui/markdown-editor/refuse-locked-edits";
 
 /** Whether the editor is locked, which the hook applies to its view. */
 export function usePublishLock(
   view: RefObject<EditorView | null>,
   compartment: Compartment,
-  { isPublishing, binding, lockWhilePublishing }: { isPublishing: boolean; binding: Y.Text | null; lockWhilePublishing?: boolean },
+  { isPublishing, binding, lockWhilePublishing, awaitingDocument = false }: {
+    isPublishing: boolean;
+    binding: Y.Text | null;
+    lockWhilePublishing?: boolean;
+    /** The page's document has not arrived, so the editor writes nowhere that is kept. */
+    awaitingDocument?: boolean;
+  },
 ): boolean {
-  const locked = isPublishing && (!!binding || !!lockWhilePublishing);
+  const locked = (isPublishing && (!!binding || !!lockWhilePublishing)) || awaitingDocument;
   useEffect(() => {
-    view.current?.dispatch({ effects: compartment.reconfigure(EditorState.readOnly.of(locked)) });
-  }, [view, compartment, locked, binding]);
+    view.current?.dispatch({ effects: compartment.reconfigure(editorLock(locked, awaitingDocument)) });
+  }, [view, compartment, locked, awaitingDocument, binding]);
   return locked;
 }

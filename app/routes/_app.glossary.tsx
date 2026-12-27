@@ -55,6 +55,8 @@ import { TermIdField } from "~/components/features/glossary/TermIdField";
 import { GlossaryPreviewPane } from "~/components/features/glossary/GlossaryPreviewPane";
 import { DocsLink } from "~/components/ui/DocsLink";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { useStructuralOps } from "~/hooks/use-structural-ops";
 import { useIsConvenor } from "~/hooks/use-role";
 import { useToast } from "~/hooks/use-toast";
@@ -182,6 +184,9 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
 
   const { ydoc, isPublishing } = useCollaborationContext();
   const ops = useStructuralOps(currentUserId, userRole);
+  // The glossary has no copy but the document's, so until it arrives the list
+  // is not known to be empty and nothing can be created, changed or deleted.
+  const awaitingDocument = useAwaitingDocument();
   const isConvenor = useIsConvenor();
   const { showToast } = useToast();
 
@@ -325,7 +330,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
   );
 
   const handleAddTerm = useCallback(() => {
-    if (!ops || !ydoc) return;
+    if (!ops || !ydoc || awaitingDocument) return;
     // Add a new term — we'll auto-select it after it appears in sortedTerms
     const glossaryArray = ydoc.getArray<Y.Map<unknown>>("glossary");
     const prevLength = glossaryArray.length;
@@ -344,14 +349,14 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
         }
       }
     });
-  }, [ops, ydoc, t]);
+  }, [ops, ydoc, awaitingDocument, t]);
 
   // Unresolved `[[foo]]` chip CTA → inline quick-create. One Yjs
   // transaction (empty title + empty definition); the author stays put. An info
   // toast offers "Edit term →" which selects the freshly-created term in-route.
   const handleQuickCreate = useCallback(
     (termId: string) => {
-      if (!ops || !ydoc || !isConvenor) return;
+      if (!ops || !ydoc || !isConvenor || awaitingDocument) return;
       const uniqueId = makeUniqueTermId(termId, existingTermIds);
       ops.addGlossaryTermWithId(uniqueId, "");
       showToast({
@@ -363,7 +368,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
         },
       });
     },
-    [ops, ydoc, isConvenor, existingTermIds, showToast, t, selectTermById],
+    [ops, ydoc, isConvenor, awaitingDocument, existingTermIds, showToast, t, selectTermById],
   );
 
   const handleRequestDelete = useCallback((term: TermItem) => {
@@ -372,7 +377,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
   }, []);
 
   const handleConfirmDelete = useCallback(() => {
-    if (!ops || !pendingDelete) return;
+    if (!ops || !pendingDelete || awaitingDocument) return;
     const { _id, _temp_id } = pendingDelete;
     ops.deleteGlossaryTerm(_id, _temp_id);
     // Clear selection if we deleted the selected term
@@ -380,7 +385,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
     setSelectedKey((prev) => (prev === deletedKey ? null : prev));
     setPendingDelete(null);
     setDeleteOpen(false);
-  }, [ops, pendingDelete]);
+  }, [ops, pendingDelete, awaitingDocument]);
 
   const handleCloseDelete = useCallback(() => {
     setPendingDelete(null);
@@ -470,7 +475,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
   if (ydoc && sortedTerms.length === 0) {
     return (
       <div className={`h-[calc(100dvh-160px)] flex items-center justify-center ${isPublishing ? "opacity-50 pointer-events-none" : ""}`}>
-        <GlossaryEmptyState onCreateNew={handleAddTerm} />
+        {awaitingDocument ? <DocumentLoadingNote /> : <GlossaryEmptyState onCreateNew={handleAddTerm} />}
       </div>
     );
   }
@@ -479,6 +484,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
     <div className={`flex flex-col ${isPublishing ? "opacity-50 cursor-not-allowed" : ""}`}>
       {/* Instructional copy */}
       <div className="px-6 pt-4 pb-2 space-y-2 max-w-2xl">
+        <DocumentLoadingNote />
         <p className="font-body text-sm text-fg-muted">
           {t("intro")}{" "}
           <a href="https://telar.org/docs/site-features/glossary/" target="_blank" rel="noopener noreferrer" className="text-terracotta hover:text-terracotta/80 underline">{t("learn_more")}</a>.
@@ -505,7 +511,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
             <button
               type="button"
               onClick={handleAddTerm}
-              disabled={isPublishing || !ops}
+              disabled={isPublishing || !ops || awaitingDocument}
               className="inline-flex items-center gap-1.5 bg-anil hover:bg-anil-hover text-charcoal font-heading font-semibold text-sm uppercase tracking-wider rounded-full px-4 py-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {t("new_term_button")}
@@ -546,7 +552,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
                       type="button"
                       aria-label={t("delete_term")}
                       onClick={() => handleRequestDelete(term)}
-                      disabled={isPublishing || !ops}
+                      disabled={isPublishing || !ops || awaitingDocument}
                       className="pr-3 pl-1 py-3 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 transition-opacity disabled:cursor-not-allowed"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -587,6 +593,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
                   kinds={kinds}
                   value={selectedTerm.kind}
                   onChange={(id) => selectedTerm.yMap.set("kind", id)}
+                  disabled={awaitingDocument}
                   labelAction={<EditKindsButton kinds={kinds} onClick={() => setKindsOpen(true)} />}
                 />
 
@@ -597,7 +604,7 @@ export default function GlossaryPage({ loaderData }: Route.ComponentProps) {
                     termId={selectedTerm.term_id}
                     otherTermIds={existingTermIds.filter((id) => id !== selectedTerm.term_id)}
                     countLinks={countSelectedTermLinks}
-                    canChange={isConvenor}
+                    canChange={isConvenor && !awaitingDocument}
                     onChange={handleTermIdChange}
                   />
 

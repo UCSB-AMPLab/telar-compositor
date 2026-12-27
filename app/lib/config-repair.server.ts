@@ -19,7 +19,7 @@
  * Best-effort: the callers repair after committing the same values to the
  * repository, and never fail on the repair.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { eq } from "drizzle-orm";
@@ -27,8 +27,11 @@ import { project_config } from "~/db/schema";
 import type { getDb } from "~/lib/db.server";
 import { makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
 
-/** The settings a repair may write. Sheets is only ever turned off. */
+/** The settings written through the document. Sheets is only ever turned off. */
 export interface ConfigRepair {
+  title?: string;
+  lang?: string;
+  theme?: string;
   url?: string;
   baseurl?: string;
   google_sheets_enabled?: false;
@@ -104,11 +107,15 @@ function classifyAnswer(answer: unknown, sent: number): ConfigRepairOutcome {
   return "uncertain";
 }
 
-/** Send the repair to the object and read what it did. Never throws. */
+/**
+ * Send the repair to the object and read what it did. With `allOrNothing` the
+ * object writes every entry or none. Never throws.
+ */
 export async function repairConfigThroughDocument(
   env: ConfigRepairEnv,
   projectId: number,
   values: ConfigRepair,
+  { allOrNothing = false }: { allOrNothing?: boolean } = {},
 ): Promise<ConfigRepairOutcome> {
   const config = configEntries(values);
   if (config.length === 0) return "applied";
@@ -120,7 +127,7 @@ export async function repairConfigThroughDocument(
       new Request("https://internal/ingest-sync", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ config }),
+        body: JSON.stringify(allOrNothing ? { config, allOrNothing } : { config }),
       }),
     );
   } catch {

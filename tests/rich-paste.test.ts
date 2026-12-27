@@ -243,6 +243,7 @@ describe("handleRichPaste — synchronous return contract", () => {
   function makeView() {
     return {
       state: {
+        facet: () => false,
         replaceSelection: (s: string) => ({ changes: s }),
       },
       dispatch: vi.fn(),

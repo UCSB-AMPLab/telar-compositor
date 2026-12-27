@@ -18,9 +18,10 @@
  * The controls report intent and own no state: the column holds the viewer,
  * the capture and the dialog chain they act on.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Home, Image, Play, Undo2, ZoomIn, ZoomOut } from "lucide-react";
@@ -254,6 +255,7 @@ function TopBar({
   onChangeObject,
 }: Pick<StageRegionControlsProps, "chrome" | "isStepZero" | "objectLabel" | "stepIndicatorLabel" | "changeObjectButtonRef" | "onChangeObject">) {
   const { t } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   return (
     <div
       ref={chrome?.measure("topBar")}
@@ -270,8 +272,9 @@ function TopBar({
           type="button"
           ref={changeObjectButtonRef}
           onClick={onChangeObject}
+          disabled={awaitingDocument}
           aria-label={t("viewer.change_object")}
-          className="flex items-center gap-1.5 text-cream px-3 py-2 hover:bg-white/10 rounded-l transition-colors min-w-0"
+          className="flex items-center gap-1.5 text-cream px-3 py-2 hover:bg-white/10 rounded-l transition-colors min-w-0 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Image className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{objectLabel}</span>
@@ -337,12 +340,13 @@ function MediaBar({
   onOpenDoc,
 }: MediaBarProps) {
   const { t } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   const hasClip = clipStartSeconds !== null || clipEndSeconds !== null;
   return (
     <div className="absolute bottom-3 left-3 right-3 bg-black/60 rounded p-2">
       {/* Audio carries its clip in the waveform */}
       {mediaType !== "audio" && videoDuration > 0 && (
-        <div className="mb-2">
+        <div className="mb-2" inert={awaitingDocument || undefined}>
           <ClipTimeline
             key={`clip-${stepKey}`}
             duration={videoDuration}
@@ -374,7 +378,7 @@ function MediaBar({
             <DocsLink docId="video" onOpenDoc={onOpenDoc} className="!text-cream/60 hover:!text-cream" />
           )}
           <span className="font-heading text-xs text-cream/70 uppercase tracking-wider">{t("media.loop")}</span>
-          <Switch checked={loopEnabled} onChange={onToggleLoop} label={t("media.loop")} />
+          <Switch checked={loopEnabled} onChange={onToggleLoop} label={t("media.loop")} disabled={awaitingDocument} />
         </div>
       </div>
     </div>

@@ -30,6 +30,8 @@ import { Switch } from "~/components/ui/Switch";
 import { InlineTextField } from "~/components/ui/InlineTextField";
 import { InlineTextArea } from "~/components/ui/InlineTextArea";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { findYMapById, getYText } from "~/lib/yjs-helpers";
 import * as Y from "yjs";
 import { readProjectObjectsHeader } from "~/lib/objects-sheet-header.server";
@@ -614,6 +616,7 @@ export default function ObjectDetailPage({ loaderData }: Route.ComponentProps) {
   const [dispatchHtmlUrl, setDispatchHtmlUrl] = useState<string | null>(null);
 
   const { ydoc } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
 
   // Resolve Y.Text instances for each editable object field from the Yjs doc
   const objectsArray = ydoc?.getArray<Y.Map<unknown>>("objects") ?? null;
@@ -709,10 +712,19 @@ export default function ObjectDetailPage({ loaderData }: Route.ComponentProps) {
     );
   }
 
+  // The document is the source of truth for object metadata and the next save
+  // writes its value over D1's, so with a document the switch writes there,
+  // once it has arrived and holds this object. Only a page with no document
+  // posts the value to D1.
+  const featuredLocked = awaitingDocument || (!!ydoc && !objectYMap);
+
+  useEffect(() => {
+    if (objectYMap && !awaitingDocument) setFeatured(objectYMap.get("featured") === true);
+  }, [objectYMap, awaitingDocument]);
+
   function handleFeaturedToggle(checked: boolean) {
+    if (featuredLocked) return;
     setFeatured(checked);
-    // Y.Doc is the source of truth for object metadata; snapshotToD1 reconciles.
-    // The D1-only fetcher would be clobbered.
     if (ydoc && objectYMap) {
       ydoc.transact(() => {
         objectYMap.set("featured", checked);
@@ -727,6 +739,7 @@ export default function ObjectDetailPage({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="flex flex-col h-[calc(100vh-7rem)]">
+      <DocumentLoadingNote className="mb-2 shrink-0" />
       {/* Breadcrumb bar */}
       <div className="flex items-center gap-3 mb-4 shrink-0">
         <Link
@@ -981,6 +994,7 @@ export default function ObjectDetailPage({ loaderData }: Route.ComponentProps) {
                   checked={featured}
                   onChange={handleFeaturedToggle}
                   label={t("mark_featured")}
+                  disabled={featuredLocked}
                 />
               </div>
 

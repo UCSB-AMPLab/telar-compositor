@@ -60,6 +60,8 @@ import { SortablePageTab } from "~/components/features/pages/SortablePageTab";
 import { PagesRepoImportEmptyState } from "~/components/features/pages/PagesEmptyState";
 import { DocsLink } from "~/components/ui/DocsLink";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { useStructuralOps } from "~/hooks/use-structural-ops";
 import { useYjsArraySync } from "~/hooks/use-yjs-array-sync";
 import { compareByOrderKey, readOrderKey } from "~/lib/field-order";
@@ -639,6 +641,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   const ops = useStructuralOps(currentUserId, userRole);
   const { showToast } = useToast();
   const bodyFetcher = useFetcher();
+  const awaitingDocument = useAwaitingDocument();
 
   // ------------------------------------------------------------------
   // Repo-page scan + import on empty state.
@@ -1206,7 +1209,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
 
   function handleNavDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    if (!over || active.id === over.id || !ydoc) return;
+    if (awaitingDocument || !over || active.id === over.id || !ydoc) return;
 
     // The nav simulator renders `navSimItems` (untitled pages excluded), but
     // indices must resolve against the FULL navigation array. Look the dragged
@@ -1243,7 +1246,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // its full-array index; untitled rows have no entry and bail.
   function handleSidebarDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    if (!over || active.id === over.id || !ydoc) return;
+    if (awaitingDocument || !over || active.id === over.id || !ydoc) return;
 
     const oldFullIdx = sidebarIdToFullIdx.get(String(active.id));
     const newFullIdx = sidebarIdToFullIdx.get(String(over.id));
@@ -1268,13 +1271,13 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   }
 
   function handleCreatePage() {
-    if (useYjs) {
+    if (useYjs && !awaitingDocument) {
       ops!.addPage();
     }
   }
 
   function handleDeleteClick(page: PageItem) {
-    if (!canDeletePage(page)) return;
+    if (awaitingDocument || !canDeletePage(page)) return;
     openDeleteModalFor(page);
   }
 
@@ -1396,6 +1399,8 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
         </div>
       </div>
 
+      {!isHomeSelected && <DocumentLoadingNote className="mx-6 mt-4" />}
+
       {/* Two-column shell — left editing sidebar + right editor pane.
           Mirrors the glossary aside+main composition (_app.glossary.tsx:469-535). */}
       <div className="flex h-[calc(100dvh-260px)] mx-6 mt-4 mb-6 bg-white rounded-lg shadow-sm overflow-hidden">
@@ -1409,7 +1414,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
           onDragEnd={handleSidebarDragEnd}
           sensors={sensors}
           isConvenor={isConvenor}
-          canAdd={useYjs}
+          canAdd={useYjs && !awaitingDocument}
         />
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-cream">
@@ -1446,7 +1451,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
                       key={selectedKey}
                       slug={selectedPage.slug}
                       otherPages={otherPages}
-                      canChange={useYjs}
+                      canChange={useYjs && !awaitingDocument}
                       onSlugChange={handleSlugChange}
                     />
                   </div>
@@ -1467,6 +1472,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
                     intent="autosave-page-body"
                     actionUrl="/pages"
                     yText={pageBodyYText}
+                    readOnly={!!ydoc && !pageBodyYText}
                     className="h-full flex flex-col"
                     transparent
                     alwaysShowToolbar

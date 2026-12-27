@@ -5,9 +5,10 @@
  * loader's list stands in for it. That list is read-only: the document is the
  * source of truth and would write its own values back at its next snapshot.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { useCollaborationContext } from "~/hooks/use-collaboration";
 import { useProviderSynced } from "~/hooks/use-provider-synced";
 import { storiesSource } from "~/lib/stories-source";
 
@@ -35,4 +36,24 @@ export function useDocumentSource(input: {
       liveCount: list?.length ?? 0,
     }) === "live";
   return { useYjs, awaitingDoc: documentPresent && !useYjs };
+}
+
+/**
+ * Whether a control that writes to the shared document must wait: the page has
+ * a document, and it has not arrived. Until it does, a change written anywhere
+ * else is put back by the next save, so editing waits and reading does not.
+ *
+ * A page with no document (no project, no provider) does not wait. A document
+ * that synced once stays loaded when the connection later drops: edits go into
+ * it and are sent on reconnection. A document that never arrives (offline from
+ * the start, or a halted project) keeps the controls waiting, as it keeps the
+ * lists on the loader's read-only copy.
+ */
+export function useAwaitingDocument(): boolean {
+  const { ydoc, provider, connectionStatus } = useCollaborationContext();
+  const syncState = useProviderSynced(ydoc ? (provider ?? null) : null, {
+    giveUpMs: SYNC_WAIT_MS,
+    offline: connectionStatus === "offline",
+  });
+  return !!ydoc && syncState !== "synced";
 }
