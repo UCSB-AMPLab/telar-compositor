@@ -4,7 +4,7 @@
  * exchange collides with the row that has not moved yet, whichever the walk
  * order, and every retry re-issues the same pair.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -22,6 +22,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind, createMemoryD1 } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -90,7 +91,7 @@ function makeDo(initial: Array<{ id: number; story_id: string }>) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);

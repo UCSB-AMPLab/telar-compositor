@@ -19,7 +19,7 @@
  * is pending on either side. That pending check is a property of these
  * round-trip fixtures, not a rule about documents in general.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -50,6 +50,7 @@ import {
 } from "../workers/doc-log";
 import { plantHalt } from "./helpers/halted-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 import type { TimeLedger, WordsByRow } from "../workers/contribution-metrics";
 
 const PROJECT_ID = 42;
@@ -492,7 +493,7 @@ function makeDo(
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
     {
-      DB: dbFake.DB as unknown,
+      DB: answerSaveReads(dbFake.DB) as unknown,
       SESSION_SECRET: TEST_SECRET,
       COLLABORATION: {} as unknown,
     } as unknown as Env,
@@ -1098,7 +1099,8 @@ async function loadedWithLedgers(
   storage: StorageScript = {},
   sockets: FakeSocket[] = [],
 ) {
-  const harness = await loadedInstance(overrides, storage, sockets);
+  const rows = { ...ONE_STORY, project_members: [{ user_id: USER_ID, contributions: null }] };
+  const harness = await loadedInstance({ rows, ...overrides }, storage, sockets);
   driveOneEdit(harness.internals);
   harness.db.issued.length = 0;
   return harness;
@@ -1178,13 +1180,13 @@ describe("the snapshot writes under the revision it claimed", () => {
     const harness = await loadedInstance();
     const internals = harness.internals;
     const hooked = internals as unknown as {
-      snapshotContributions: (...args: unknown[]) => Promise<unknown>;
+      snapshotContributions: (...args: unknown[]) => unknown;
     };
     const original = hooked.snapshotContributions;
     // A backfill between the top of the snapshot and the encoding is a
     // transaction, and the sequence has to name the state the encoded bytes
     // hold — which is the state after it, not the one the snapshot started from.
-    hooked.snapshotContributions = async function (this: unknown, ...args: unknown[]) {
+    hooked.snapshotContributions = function (this: unknown, ...args: unknown[]) {
       internals.docSeq = 9;
       return original.apply(this, args);
     };

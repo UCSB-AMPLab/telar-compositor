@@ -8,7 +8,7 @@
  *
  * Every case runs the real object against the migration chain in memory.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -27,6 +27,7 @@ vi.mock("cloudflare:workers", () => ({
 
 import { asD1, createMemoryD1, type MemoryD1 } from "./helpers/d1-memory";
 import { PROJECT_ID, SECRET, proseFields, seedEmptyProject, snapshot } from "./helpers/collaboration-fixture";
+import { ROW_BATCH, refuseStatement } from "./helpers/refuse-statement";
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { isPagePublishable } from "~/lib/publish.server";
 
@@ -168,19 +169,9 @@ describe("the snapshot under the page slug index", () => {
       pages.push([pageMap({ id: null, slug: "about", title: "New", createdBy: 2 }, 2)]);
     }, null);
     const env = (d as unknown as { env: { DB: D1Database } }).env;
-    const real = env.DB;
-    let refused = false;
-    env.DB = {
-      prepare: (sql: string) => real.prepare(sql),
-      batch: async (s: D1PreparedStatement[]) => {
-        if (!refused) {
-          refused = true;
-          throw new Error("D1_ERROR: batch failed");
-        }
-        return real.batch(s);
-      },
-      exec: (sql: string) => real.exec(sql),
-    } as unknown as D1Database;
+    const refusal = refuseStatement(ROW_BATCH);
+    env.DB = refusal.wrap(env.DB);
+    refusal.arm();
 
     await expect(snapshot(d)).rejects.toThrow(/batch failed/);
     expect(pages.get(0).get("_id")).toBe(1);

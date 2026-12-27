@@ -32,7 +32,7 @@
  * parsed and each column's bound argument compared against a per-field
  * sentinel, so a swapped pair of columns also fails.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -64,6 +64,7 @@ import { markLoaded } from "./helpers/claimed-document";
 import { splitTopLevel, updateSetColumns } from "./helpers/sql-set-list";
 import { checkD1Bind } from "./helpers/d1-memory";
 import { withDocumentSeen } from "./helpers/object-update-seen";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 const TEST_SECRET = "test-session-secret";
@@ -253,7 +254,7 @@ function makeCtx() {
 
 function makeDO(rowProvider: (sql: string) => unknown[]) {
   const { DB, binds } = makeFakeDB(rowProvider);
-  const env = { DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
     env as Env,
@@ -703,7 +704,7 @@ describe("C. update binds — snapshotToD1 updates bind every declared field", (
 // registry's canonical field names, plus layers with step_index infra.
 function makeRestoreDO() {
   const { DB } = makeFakeDB(() => []);
-  const env = { DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
     env as Env,
@@ -978,7 +979,7 @@ function makeStatefulDB() {
 
 function makeStatefulDO() {
   const { DB, rows } = makeStatefulDB();
-  const env = { DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
     env as Env,
@@ -1378,7 +1379,7 @@ describe("I. ingest snapshot-in-flight — waits, does not mutate mid-flush or s
  */
 function makeColdStatefulDO() {
   const { DB, rows } = makeStatefulDB();
-  const env = { DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
     env as Env,

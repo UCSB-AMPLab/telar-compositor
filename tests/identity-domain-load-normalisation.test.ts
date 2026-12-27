@@ -18,13 +18,14 @@
  * and — the part that is easy to leave untested — what the standing plant then
  * does downstream, which is a known state rather than a hidden one.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as Y from "yjs";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 vi.mock("cloudflare:workers", () => ({
   DurableObject: class {
@@ -184,7 +185,7 @@ function makeDo(seed: DbSeed) {
   const db = makeDb(seed);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
   internals.projectId = PROJECT_ID;

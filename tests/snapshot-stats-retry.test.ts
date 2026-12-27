@@ -17,7 +17,7 @@
  *   - On a failed batch the guards remain un-mutated → the next snapshot will
  *     retry the inserts.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -38,6 +38,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 const TEST_USER_ID = 7;
@@ -111,7 +112,8 @@ function makeSucceedingDb() {
         return { meta: { last_row_id: lastRowId, changes: 1 }, success: true };
       },
       async all<T = unknown>() {
-        return { results: [] as T[], success: true };
+        const members = [{ user_id: TEST_USER_ID, contributions: null }];
+        return { results: (/FROM project_members/.test(sql) ? members : []) as T[], success: true };
       },
       async first<T = unknown>() {
         return (row.read(sql) ?? null) as T | null;
@@ -167,7 +169,7 @@ function makeCtx() {
  */
 function makeDoWithActivityAndSession(db: ReturnType<typeof makeRejectingBatchDb> | ReturnType<typeof makeSucceedingDb>) {
   const env = {
-    DB: db as unknown,
+    DB: answerSaveReads(db) as unknown,
     SESSION_SECRET: "test",
     COLLABORATION: {} as unknown,
   };

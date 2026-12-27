@@ -23,7 +23,7 @@
  * fake D1 established by created-by-persist.test.ts and
  * snapshot-preserve-d1-columns.test.ts.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -49,6 +49,7 @@ import { makeObjectYMap } from "~/lib/object-ymap";
 import { markLoaded } from "./helpers/claimed-document";
 import { updateSetColumns } from "./helpers/sql-set-list";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 const TEST_SECRET = "test-session-secret";
@@ -138,7 +139,7 @@ function makeDO(
     (sql) => (sql.startsWith("SELECT parent_project_id FROM projects") ? [{ parent_project_id: parent }] : rowProvider(sql)),
     opts.gateBatch,
   );
-  const env = { DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx(opts.onGateExit) as unknown as DurableObjectState,
     env as Env,
@@ -748,23 +749,9 @@ describe("a site's document holds only its own course's markers", () => {
   it("still owes the peers the drop when the snapshot that made it fails", async () => {
     const { doInstance } = makeDO(undefined, { parent: null });
     seedObject(doInstance, { id: 1, objectId: "stranded", courseProjectId: COURSE_ID });
-    // A transient D1 failure after the drop: the config read that follows it
-    // fails once.
-    const db = internals(doInstance).env.DB as unknown as { prepare: (sql: string) => unknown };
-    const prepare = db.prepare;
-    let failOnce = true;
-    db.prepare = (sql: string) => {
-      if (failOnce && sql.startsWith("SELECT id FROM project_config")) {
-        failOnce = false;
-        return {
-          bind: (...args: unknown[]) => {
-            checkD1Bind(sql, args);
-            return { first: async () => { throw new Error("D1 unavailable"); } };
-          },
-        };
-      }
-      return prepare(sql);
-    };
+    // The save fails once after the drop, in the walk that follows it.
+    vi.spyOn(doInstance as unknown as { snapshotStories: () => Promise<boolean> }, "snapshotStories")
+      .mockRejectedValueOnce(new Error("D1 unavailable"));
     const first = await internals(doInstance).flushSnapshotNow().catch(() => "threw");
     expect(first).toBe("threw");
     expect(objectsOf(doInstance).get(0).has("course_project_id")).toBe(false);
@@ -784,21 +771,8 @@ describe("a site's document holds only its own course's markers", () => {
     (doInstance as unknown as { ctx: { getWebSockets: () => unknown[] } }).ctx.getWebSockets = () => [
       { send: (frame: Uint8Array) => sent.push(frame) },
     ];
-    const db = internals(doInstance).env.DB as unknown as { prepare: (sql: string) => unknown };
-    const prepare = db.prepare;
-    let failOnce = true;
-    db.prepare = (sql: string) => {
-      if (failOnce && sql.startsWith("SELECT id FROM project_config")) {
-        failOnce = false;
-        return {
-          bind: (...args: unknown[]) => {
-            checkD1Bind(sql, args);
-            return { first: async () => { throw new Error("D1 unavailable"); } };
-          },
-        };
-      }
-      return prepare(sql);
-    };
+    vi.spyOn(doInstance as unknown as { snapshotStories: () => Promise<boolean> }, "snapshotStories")
+      .mockRejectedValueOnce(new Error("D1 unavailable"));
     await internals(doInstance).flushSnapshotNow().catch(() => false);
     expect(sent).toEqual([]);
 

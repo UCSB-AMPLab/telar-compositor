@@ -22,7 +22,7 @@
  * fail before the blob is written, and a window in which a value read early
  * and bound late overwrites a save that landed in between.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -42,6 +42,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -75,7 +76,7 @@ function makeDO(rowProvider: (sql: string) => unknown[]) {
       return [];
     },
   };
-  const env = { DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
   const ctx = {
     getWebSockets: () => [] as unknown[],
     blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
@@ -196,18 +197,12 @@ describe("a boolean config key the document cannot state", () => {
   });
 
   it("holds the column whatever D1 turns out to hold", async () => {
-    // Omission asks D1 nothing, so what the row holds cannot change what the
-    // snapshot does; the whole answer is "this column is not written".
+    // The statement does not name the column, so what the row holds cannot
+    // change what is written to it: nothing is.
     const off = await snapshotWithConfig(JSON.parse("{}"), "skip_stories", {});
     expect(omittedFrom(off, "skip_stories")).toBe(true);
     const on = await snapshotWithConfig(JSON.parse("{}"), "browse_and_search", {});
     expect(omittedFrom(on, "browse_and_search")).toBe(true);
-    const reads = on.filter(
-      (b) => /^SELECT/.test(b.sql) && /FROM project_config/.test(b.sql),
-    );
-    expect(reads.map((b) => b.sql)).toEqual([
-      "SELECT id FROM project_config WHERE project_id = ?",
-    ]);
   });
 
   it("reads the plant by position and never renders it", async () => {

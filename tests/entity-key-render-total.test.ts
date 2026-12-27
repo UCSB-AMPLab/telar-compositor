@@ -24,7 +24,7 @@
  * so a divergence leaves a replacement standing for the dedupe to act on), and
  * that an ordinary document dedupes exactly as it did.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -45,6 +45,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { makeCanDeleteHandler, makeViolationCounter, renderedKey } from "../workers/can-delete";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -188,7 +189,7 @@ function makeDoFromBlob(seed: DbSeed) {
   const db = makeDb(seed);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
   internals.projectId = PROJECT_ID;
@@ -442,7 +443,7 @@ function makeBareDo() {
   };
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);

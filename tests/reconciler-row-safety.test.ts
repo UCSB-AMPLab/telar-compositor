@@ -20,7 +20,7 @@
  * The invariant both halves pin: no document shape a collaborator can author
  * causes another member's persisted row to be deleted.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -41,6 +41,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { signInternalMarker } from "../workers/auth";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 const SECRET = "test-session-secret";
@@ -169,7 +170,7 @@ function makeDo(seed: D1Seed) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: db.DB as unknown, SESSION_SECRET: SECRET, COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: SECRET, COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);

@@ -12,7 +12,7 @@
  * one is gone after it and is reinstalled on the instance that has to be
  * observed.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -34,6 +34,7 @@ import {
   type Fixture,
   type Socket,
 } from "./helpers/collaboration-client";
+import { isReadBatch, noteRead } from "../helpers/save-batches";
 
 const TEST_SECRET = "test-session-secret";
 
@@ -226,7 +227,7 @@ interface DbHooks {
   /** Runs before the blob write executes. */
   beforeBlobWrite?: () => Promise<void> | void;
   /**
-   * Statements spliced into the batch after the entity statements and before
+   * Statements spliced into the batch of rows after the entity statements and before
    * the guard delete, so they run inside the same transaction and after the
    * guard, the advance and every real entity statement have succeeded.
    */
@@ -255,7 +256,7 @@ async function wrapInstanceDb(stub: DurableObjectStub, hooks: DbHooks): Promise<
             }
             return (...args: unknown[]) => {
               const bound = target.bind(...args);
-              return new Proxy(bound, {
+              return noteRead(sql, new Proxy(bound, {
                 get(boundTarget, boundProp) {
                   if (boundProp === "run") {
                     return async () => {
@@ -266,12 +267,13 @@ async function wrapInstanceDb(stub: DurableObjectStub, hooks: DbHooks): Promise<
                   const value = Reflect.get(boundTarget, boundProp);
                   return typeof value === "function" ? value.bind(boundTarget) : value;
                 },
-              });
+              }));
             };
           },
         });
       },
       batch(statements: unknown[]) {
+        if (isReadBatch(statements)) return inner.batch(statements as never);
         const appended = hooks.appendToBatch?.(inner) ?? [];
         // The guard delete is the batch's last statement, and the splice keeps
         // it there: what is added runs after the entity statements and inside
@@ -395,7 +397,10 @@ describe("a landed snapshot leaves the log holding only what stands above the ro
     const fixture = await seedProject("retire-held");
     const stub = trackedStub(fixture.projectId);
     const socket = await openSocket(fixture, "new");
-    const state = await drainAcceptanceFrames(socket);
+    const opened = await drainAcceptanceFrames(socket);
+    // What the held blob write carries: a save of an unchanged document writes none.
+    const state = sendUpdate(socket, opened, (doc) => { firstStory(doc).set("early", "yes"); });
+    await until(stub, (doc) => firstStory(doc).get("early") === "yes");
     await disarm(stub);
 
     const gate = holdPoint();

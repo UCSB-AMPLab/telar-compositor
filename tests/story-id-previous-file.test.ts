@@ -10,7 +10,7 @@
  * Run against SQLite with the repository's migrations, through the Durable
  * Object's own snapshot.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -125,11 +125,12 @@ function addStory(memory: MemoryD1, storyId: string, sourcePath: string | null):
 let unlisted = 0;
 
 function withStoryUnlisted(memory: MemoryD1): D1Database {
-  const listing = "SELECT id, story_id FROM stories WHERE project_id = ? ORDER BY id";
+  const listing = /^SELECT id, story_id, .* FROM stories WHERE project_id = \? ORDER BY id$/;
   const db = Object.create(memory) as MemoryD1;
   db.prepare = (sql: string) => {
-    if (sql === listing) unlisted++;
-    return memory.prepare(sql === listing ? "SELECT id, story_id FROM stories WHERE project_id = ? AND 0" : sql);
+    if (!listing.test(sql)) return memory.prepare(sql);
+    unlisted++;
+    return memory.prepare("SELECT id, story_id FROM stories WHERE project_id = ? AND 0");
   };
   return asD1(db);
 }

@@ -30,7 +30,7 @@
  * snapshot. Reachable with two literal empty slugs before any of this, and the
  * route the total render would otherwise map the attack into.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -57,6 +57,7 @@ import {
 } from "../workers/collaboration-helpers";
 import { updateAssignment, updateSetColumns } from "./helpers/sql-set-list";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -278,7 +279,7 @@ function makeDoFromBlob(seed: DbSeed) {
   const db = makeDb(seed);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
   internals.projectId = PROJECT_ID;

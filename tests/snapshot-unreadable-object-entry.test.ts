@@ -11,7 +11,7 @@
  * the sweep runs. An entry that does carry identity may be the claim on a live
  * row; the sweep stays off for it, as before.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -31,6 +31,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 const REMOVED_ROW = 55;
@@ -65,7 +66,7 @@ function makeDO(rowProvider: (sql: string) => unknown[]) {
       return [];
     },
   };
-  const env = { DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
   const ctx = {
     getWebSockets: () => [] as unknown[],
     blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),

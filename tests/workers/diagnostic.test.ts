@@ -18,7 +18,7 @@
  * the storage probe, the D1 seam and the environment seam are each reinstalled
  * on the instance that has to carry them.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -60,6 +60,7 @@ import {
   type Internals,
   type ProbeControl,
 } from "./helpers/instrumentation";
+import { isReadBatch, noteRead } from "../helpers/save-batches";
 
 /** The read's classifying page width, and the reverse scan's page budgets. */
 const DIAG_PAGE = 32;
@@ -280,6 +281,7 @@ async function compactedFixture(label: string) {
 interface D1Seam {
   onRun?: (sql: string, args: readonly unknown[]) => unknown;
   onFirst?: (sql: string, args: readonly unknown[]) => unknown;
+  /** Runs before the batch of rows, and never before the batch of reads. */
   onBatch?: () => void;
 }
 
@@ -296,7 +298,7 @@ function wrapStatement(
       }
       return (...args: unknown[]) => {
         const bound = target.bind(...args);
-        return new Proxy(bound, {
+        return noteRead(sql, new Proxy(bound, {
           get(boundTarget, boundProp) {
             const hook = boundProp === "run" ? seam.onRun : boundProp === "first" ? seam.onFirst : undefined;
             if (hook !== undefined) {
@@ -309,7 +311,7 @@ function wrapStatement(
             const value = Reflect.get(boundTarget, boundProp);
             return typeof value === "function" ? value.bind(boundTarget) : value;
           },
-        });
+        }));
       };
     },
   }) as D1PreparedStatement;
@@ -324,7 +326,7 @@ async function installD1Seam(stub: DurableObjectStub, seam: D1Seam): Promise<voi
       DB: {
         prepare: (sql: string) => wrapStatement(inner.prepare(sql), sql, seam),
         batch: (statements: unknown[]) => {
-          seam.onBatch?.();
+          if (!isReadBatch(statements)) seam.onBatch?.();
           return inner.batch(statements as never);
         },
       } as unknown as D1Database,
@@ -927,9 +929,17 @@ function reacquired(generation: number, seq: number, revision: number) {
   return { yjs_generation: generation, yjs_seq: seq, yjs_write: revision };
 }
 
-/** One loaded object with a socket, recording on and its alarm cancelled. */
+/**
+ * One loaded object with a socket, recording on and its alarm cancelled. It
+ * holds an edit no save has written, so the save its alarm runs has a blob and
+ * a row to write.
+ */
 async function recordingFixture(label: string) {
   const opened = await loadedFixture(label);
+  await runInDurableObject(opened.stub, (instance) => {
+    const story = (instance as unknown as Internals).ydoc.getArray<Y.Map<unknown>>("stories").get(0);
+    (story.get("title") as Y.Text).insert(0, "Edited ");
+  });
   expect((await setControl(opened.fixture, "record", "1")).status).toBe(200);
   await cancelAlarm(opened.stub);
   return opened;
@@ -939,14 +949,14 @@ async function recordingFixture(label: string) {
 async function emptyStatements(stub: DurableObjectStub): Promise<void> {
   await runInDurableObject(stub, (instance) => {
     const internals = instance as unknown as Record<string, unknown>;
-    internals.snapshotConfig = async () => { /* nothing to write */ };
+    internals.snapshotConfig = () => { /* nothing to write */ };
     internals.snapshotStories = async () => false;
     internals.snapshotObjects = async () => false;
     internals.snapshotGlossary = async () => false;
     internals.snapshotPages = async () => false;
     internals.snapshotEntityContributors = () => [];
     internals.snapshotEditingTime = () => [];
-    internals.snapshotContributions = async () => [];
+    internals.snapshotContributions = () => ({ newlyEmittedKeys: [], sessions: [] });
   });
 }
 

@@ -35,7 +35,7 @@
  * file hand-rolling its own DB fake (see created-by-persist.test.ts,
  * object-config-fields-persist.test.ts).
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -60,6 +60,7 @@ import type { EditsByPath } from "../workers/collaboration-helpers";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -253,7 +254,7 @@ function makeDo(
   opts: { failBatch?: boolean; failRunMatching?: (sql: string, binds: unknown[]) => boolean } = {},
 ) {
   const db = makeRecordingDb(seed, opts);
-  const env = { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
+  const env = { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
   const ctx = makeCtx();
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,

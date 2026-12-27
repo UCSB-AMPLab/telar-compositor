@@ -32,7 +32,7 @@
  * values ride the Y.Map, the two `buildObjectYMap` accepts; every other value
  * is patched into D1 after the ingest.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -131,6 +131,7 @@ import { resolveActiveProject } from "~/lib/membership.server";
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 const TEST_SECRET = "sess-secret";
@@ -538,7 +539,7 @@ function makeWorld(seed: { objects?: ObjectRowState[] } = {}) {
 
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: DB as unknown, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(DB) as unknown, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);
