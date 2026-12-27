@@ -20,7 +20,7 @@
  * child convenor's alone: a collaborator must not attach the group's site to a
  * course or pull it out of one.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,7 +33,7 @@ import type { Route } from "./+types/_app.config";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_config, project_members, project_themes, projects } from "~/db/schema";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { reconcileSheetsFlagFromRepo } from "~/lib/sheets-reconcile.server";
 import { decrypt } from "~/lib/crypto.server";
 import { resolveProjectToken } from "~/lib/github-app.server";
@@ -46,6 +46,8 @@ import { redeemForSite } from "~/lib/join-codes.server";
 import {
   applyRedemptionSideEffects,
   courseDisplayName,
+  courseNamesOf,
+  courseNamesQuery,
   detachChildFromCourse,
 } from "~/lib/course-membership.server";
 import type { CourseJoinOutcome } from "~/lib/import.server";
@@ -64,6 +66,8 @@ import { Button } from "~/components/ui/Button";
 import { DocsLink } from "~/components/ui/DocsLink";
 import { InlineHtmlEditor } from "~/components/ui/InlineHtmlEditor";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { detectThemeAlert } from "~/lib/theme-recognition";
 import { getYText } from "~/lib/yjs-helpers";
 import { SiteField, useSiteFetcher } from "~/lib/page-site";
@@ -196,7 +200,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     return {
       hasProject: false as const,
@@ -207,7 +211,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     };
   }
   const { project, userRole } = resolved;
-  const [configRows, themes] = await Promise.all([
+  // Absent on a course project: a course cannot join a course (§5), and a form
+  // whose only outcome is `not_a_site` is a trap rather than an offer. The
+  // course's id is deliberately not shipped — the leave action reads the
+  // parent link itself, so there is no id for a client to substitute.
+  const courseId = project.kind === "site" ? project.parent_project_id : null;
+  const [configRows, themes, courseRows] = await db.batch([
     db
       .select()
       .from(project_config)
@@ -221,6 +230,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       })
       .from(project_themes)
       .where(eq(project_themes.project_id, project.id)),
+    courseNamesQuery(db, courseId === null ? [] : [courseId]),
   ]);
 
   let config = configRows[0] ?? null;
@@ -261,17 +271,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     }
   }
 
-  // Absent on a course project: a course cannot join a course (§5), and a form
-  // whose only outcome is `not_a_site` is a trap rather than an offer. The
-  // course's id is deliberately not shipped — the leave action reads the
-  // parent link itself, so there is no id for a client to substitute.
   const course =
     project.kind === "site"
       ? {
-          courseName:
-            project.parent_project_id === null
-              ? null
-              : await courseDisplayName(db, project.parent_project_id),
+          courseName: courseId === null ? null : courseNamesOf(courseRows).get(courseId) ?? "",
         }
       : null;
 
@@ -519,19 +522,20 @@ function updateYText(yConfig: Y.Map<unknown>, key: string, value: string) {
  * in the Y.Doc and the Durable Object would snapshot that straight into D1.
  */
 function syncFormToYjs(
-  form: HTMLFormElement,
+  fd: FormData,
   yConfig: Y.Map<unknown>,
   canWrite: (name: string) => boolean,
 ) {
-  const fd = new FormData(form);
+  // A field the form did not carry is left as the document has it.
+  const canWriteField = (name: string) => canWrite(name) && fd.has(name);
   const textFields = ["title", "description", "author", "email"];
   for (const key of textFields) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     updateYText(yConfig, key, fd.get(key) as string);
   }
   const scalarStrings = ["lang", "baseurl", "url", "theme", "logo", "story_key"];
   for (const key of scalarStrings) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, fd.get(key) as string);
   }
   const booleans = [
@@ -540,11 +544,11 @@ function syncFormToYjs(
     "show_sample_on_homepage", "collection_mode", "skip_stories",
   ];
   for (const key of booleans) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, fd.get(key) === "true");
   }
   for (const key of NUMBER_CONFIG_FIELDS) {
-    if (!canWrite(key)) continue;
+    if (!canWriteField(key)) continue;
     yConfig.set(key, featuredCountYValue((fd.get(key) as string | null) ?? ""));
   }
 }
@@ -615,7 +619,12 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
   const [confirmLeave, setConfirmLeave] = useState(false);
   const navigation = useNavigation();
   const { isPublishing, ydoc } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
   const formRef = useRef<HTMLFormElement>(null);
+  // The document the form was submitted under, and the answer already
+  // mirrored: an answer is mirrored once, into that document.
+  const submittedRef = useRef<{ ydoc: typeof ydoc } | null>(null);
+  const mirroredRef = useRef<unknown>(null);
 
   // The save is a `<Form>`, whose answer reaches this route alone, so the
   // layout's watcher never sees its refusal; the notice is shown from here.
@@ -642,9 +651,13 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setShowSaved(false), 2000);
 
-      const yConfig = ydoc?.getMap<unknown>("config");
-      if (yConfig && formRef.current) {
-        syncFormToYjs(formRef.current, yConfig, canEditField);
+      const submitted = submittedRef.current;
+      if (submitted && mirroredRef.current !== actionData) {
+        mirroredRef.current = actionData;
+        const yConfig = submitted.ydoc === ydoc ? ydoc?.getMap<unknown>("config") : null;
+        // The form as it is now: a field changed while the save was on its way
+        // is already in the document, and keeps its newer value.
+        if (yConfig && formRef.current) syncFormToYjs(new FormData(formRef.current), yConfig, canEditField);
       }
     }
     return () => {
@@ -784,7 +797,12 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
         />
       )}
 
-      <Form method="post" ref={formRef} onSubmit={() => { dirtyRef.current = false; }}>
+      <DocumentLoadingNote className="mb-4" />
+
+      <Form method="post" ref={formRef} onSubmit={() => {
+        dirtyRef.current = false;
+        submittedRef.current = { ydoc };
+      }}>
         <SiteField />
         {/* A disabled fieldset disables every descendant control natively, so
             the inputs, toggles, swatches and Save button are inert for a
@@ -798,8 +816,11 @@ export default function ConfigPage({ loaderData, actionData }: Route.ComponentPr
             hold the convenor-only fields. Each is marked read-only where it
             sits, so the explanation reaches the field it belongs to. Note that
             a disabled control submits NOTHING, which is why the action drops
-            those fields rather than reading them back as empty. */}
-        <fieldset disabled={!hasEditingRights} className="m-0 min-w-0 border-0 p-0">
+            those fields rather than reading them back as empty. The same outer
+            fieldset holds every field until the shared document has arrived:
+            these fields live in it, and a value saved before it arrives is
+            written back over by the document's own. */}
+        <fieldset disabled={!hasEditingRights || awaitingDocument} className="m-0 min-w-0 border-0 p-0">
         {/* 1. Site Settings */}
         <ConfigSection title={t("sections.site_settings.title")}>
           <FieldWithHelp

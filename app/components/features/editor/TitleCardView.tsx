@@ -22,9 +22,10 @@
  * and have no place on the published intro: `StorySettingsPanel` holds them,
  * beside the stage rather than on it.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { useTranslation } from "react-i18next";
 import { PencilLine } from "lucide-react";
 import type * as Y from "yjs";
@@ -70,14 +71,16 @@ export function ShowSectionsSwitch({
   onChange: (value: boolean) => void;
   ariaLabel: string;
 }) {
+  const awaitingDocument = useAwaitingDocument();
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
+      disabled={awaitingDocument}
       onClick={() => onChange(!checked)}
-      className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${
+      className={`relative w-9 h-5 rounded-full transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
         checked ? "bg-anil" : "bg-gray-200"
       }`}
     >

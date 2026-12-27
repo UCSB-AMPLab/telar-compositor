@@ -16,7 +16,7 @@
  * The workflow commit's single retry on a GitHub server error is exercised here
  * too, and so is the `rebuild` intent the failed-build screen submits.
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
@@ -109,9 +109,8 @@ vi.mock("~/lib/crypto.server", () => ({
   decrypt: vi.fn(async () => "user-token"),
 }));
 
-vi.mock("~/lib/membership.server", () => ({
-  requirePublishingRole: vi.fn(async () => undefined),
-  resolveActiveProject: vi.fn(async () => ({
+vi.mock("~/lib/membership.server", () => {
+  const resolveActiveProject = vi.fn(async () => ({
     project: {
       id: 1,
       installation_id: 42,
@@ -119,8 +118,15 @@ vi.mock("~/lib/membership.server", () => ({
       github_pages_url: "https://student.github.io/my-site",
     },
     userRole: "convenor",
-  })),
-}));
+  }));
+  return {
+    requirePublishingRole: vi.fn(async () => undefined),
+    resolveActiveProject,
+    // The loaders' shared read finds the site through these two.
+    getUserProjects: vi.fn(async () => []),
+    activeProjectOf: (...args: unknown[]) => (resolveActiveProject as (...a: unknown[]) => unknown)(...args),
+  };
+});
 
 vi.mock("~/lib/github-app.server", () => ({
   getInstallationToken: vi.fn(async () => "install-token"),

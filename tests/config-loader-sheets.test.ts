@@ -9,7 +9,7 @@
  * when D1 claims enabled, so the common already-disabled case costs no
  * GitHub read and no decrypt.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -17,9 +17,13 @@ import { testGithubAppPrivateKey, installGithubAppFetchStub } from "./helpers/gi
 
 vi.mock("~/lib/db.server", () => ({ getDb: vi.fn() }));
 vi.mock("~/middleware/auth.server", () => ({ userContext: Symbol("userContext") }));
-vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: vi.fn(),
-}));
+vi.mock("~/lib/active-project.server", () => {
+  const resolveActiveProjectFromRequest = vi.fn();
+  return {
+    resolveActiveProjectFromRequest,
+    readLoaderSite: async () => ({ memberships: [], active: await resolveActiveProjectFromRequest(), handoffSite: undefined }),
+  };
+});
 vi.mock("~/lib/crypto.server", () => ({ decrypt: vi.fn(async () => "user-token") }));
 vi.mock("~/lib/github.server", () => ({
   getRepoTree: vi.fn(),
@@ -45,6 +49,7 @@ function makeDbMock(configRow: Record<string, unknown> | null) {
   // a themes-resolving promise carrying a limit() that resolves the config.
   const select = vi.fn(() => ({
     from: vi.fn(() => ({
+      leftJoin: vi.fn(() => ({ where: vi.fn(async () => []) })),
       where: vi.fn(() => {
         const themesPromise = Promise.resolve([]);
         return Object.assign(themesPromise, {
@@ -53,7 +58,7 @@ function makeDbMock(configRow: Record<string, unknown> | null) {
       }),
     })),
   }));
-  return { select } as never;
+  return { select, batch: vi.fn(async (queries: unknown[]) => Promise.all(queries)) } as never;
 }
 
 function buildArgs() {

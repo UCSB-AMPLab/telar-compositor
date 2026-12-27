@@ -27,7 +27,7 @@
  * course outright when it has not — the loader flag is what the browser is
  * shown, never what the decision rests on.
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { redirect } from "react-router";
@@ -60,7 +60,7 @@ import { getInstallationToken } from "~/lib/github-app.server";
 import { handleCreateSiteIntents, importScopeRefusal } from "~/lib/onboarding-create-site.server";
 import { configLineRegex } from "~/lib/config-yaml-block.server";
 import { getDb } from "~/lib/db.server";
-import { repairSiteConfig, type ConfigRepair } from "~/lib/config-repair.server";
+import { repairSiteConfig, repairConfigThroughDocument, type ConfigRepair } from "~/lib/config-repair.server";
 import { unlinkProjectCascade } from "~/lib/project-unlink.server";
 import {
   projects,
@@ -71,7 +71,7 @@ import {
   steps,
   layers,
 } from "~/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getUserRole } from "~/lib/membership.server";
 import { objectsReadFollowingHead } from "~/lib/github-status.server";
 import { onboardingRecordJson, pageFilesColumn } from "~/lib/page-files-record.server";
@@ -503,6 +503,21 @@ export async function action({ request, context }: Route.ActionArgs) {
     if (theme !== null) configUpdates.theme = theme;
     if (url !== null) configUpdates.url = url;
     if (baseurl !== null) configUpdates.baseurl = baseurl;
+
+    // A site that joined a course as it was created already has a document,
+    // and the next save writes its values over D1's, so the settings go into
+    // the document through the collaboration object. A project with no document
+    // yet has nothing to write over D1, which is written directly. When the
+    // object does not confirm the write, the author is not told it was saved.
+    const [stored] = await db
+      .select({ hasDocument: sql<number>`${projects.yjs_state} IS NOT NULL` })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    if (stored?.hasDocument) {
+      const outcome = await repairConfigThroughDocument(env as never, projectId, configUpdates as ConfigRepair, { allOrNothing: true });
+      return outcome === "applied" ? { saved: true } : { saved: false, error: "unreachable" };
+    }
 
     await db
       .update(project_config)

@@ -30,7 +30,7 @@
  * the hold that needs it fails completion, so the caller does not rewrite that
  * sheet, and one past the hold is dropped.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { and, asc, eq } from "drizzle-orm";
@@ -52,6 +52,7 @@ import { makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
 import { siteSheetFileAt } from "~/lib/site-sheets.server";
 import { hasPaddedId, legacyPairingRef, legacyRespellings } from "~/lib/legacy-object-ids.server";
 import { StaleHeadError } from "~/lib/commit.server";
+import { recordLandedOperation } from "~/lib/committed-object-ids.server";
 import { repairSiteConfig } from "~/lib/config-repair.server";
 import { isGoogleSheetsOn } from "~/lib/pyyaml";
 import {
@@ -256,13 +257,12 @@ export function pendingObjectOpIdOf(value: FormDataEntryValue | null): number | 
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
-/** How many records the project has still to complete. */
-export async function countPendingObjectOps(db: Db, projectId: number): Promise<number> {
-  const rows = await db
+/** The project's pending operations, by id, as a query a caller may send in a batch. */
+export function pendingObjectOpIdsQuery(db: Db, projectId: number) {
+  return db
     .select({ id: pending_object_ops.id })
     .from(pending_object_ops)
     .where(eq(pending_object_ops.project_id, projectId));
-  return rows.length;
 }
 
 /** The operation is finished, or dropped. */
@@ -720,6 +720,7 @@ async function completeOne(
     return "failed";
   }
   if (plan.apply.length > 0) touched.applied = true;
+  await recordLandedOperation(db, projectId, row, plan.apply, row.kind === "rename" ? parseRenamePayload(row) : []);
   if (plan.held.length > 0 && !plan.expired) return "kept";
   if (plan.held.length > 0) {
     console.error(

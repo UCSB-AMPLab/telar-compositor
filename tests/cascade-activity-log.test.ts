@@ -3,7 +3,7 @@
  * deletion cascades to avoid FK violations (activity_log.project_id → projects
  * and activity_log.actor_user_id → users are both NOT NULL FKs enforced by D1).
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { describe, it, expect, vi } from "vitest";
 
@@ -158,7 +158,6 @@ const accountMocks = vi.hoisted(() => ({
 vi.mock("~/lib/membership.server", () => ({
   requireOwner: vi.fn(),
   requireProjectMember: vi.fn(),
-  getUserProjectsWithStats: vi.fn(),
   setUserPresenceColor: vi.fn(),
   PRESENCE_PALETTE: [],
 }));

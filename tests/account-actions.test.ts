@@ -10,7 +10,7 @@
  * RouterContext stub; assert on the recorded mock calls and the action's
  * return value.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
   requireOwnerMock: vi.fn(),
   requireProjectMemberMock: vi.fn(),
   deleteProjectCascadeMock: vi.fn(),
-  getUserProjectsWithStatsMock: vi.fn(),
   listUserInstallationsMock: vi.fn(),
   // leave-project's instructor-on-child exit refusal. Defaults keep every
   // existing leave-project test on its prior behaviour (not instructor, not
@@ -53,7 +52,6 @@ const {
 vi.mock("~/lib/membership.server", () => ({
   requireOwner: mocks.requireOwnerMock,
   requireProjectMember: mocks.requireProjectMemberMock,
-  getUserProjectsWithStats: mocks.getUserProjectsWithStatsMock,
   getUserRole: mocks.getUserRoleMock,
   isMembershipExitRefused: mocks.isMembershipExitRefusedMock,
 }));

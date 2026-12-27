@@ -15,7 +15,7 @@
  * upgrade; the wake-behaviour tests keep a socket attached and assert on the
  * socket and the row instead.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -37,6 +37,7 @@ import {
   type Fixture,
   type Socket,
 } from "./helpers/collaboration-client";
+import { isReadBatch, noteRead } from "../helpers/save-batches";
 
 const TEST_SECRET = "test-session-secret";
 const UNAVAILABLE = { code: 1013, reason: "Try again later" };
@@ -132,7 +133,7 @@ interface DbHooks {
   beforeRun?: (sql: string) => Promise<void> | void;
   /** Runs after it executes, before the caller is told anything. */
   afterRun?: (sql: string) => Promise<void> | void;
-  /** Runs before the batch executes. */
+  /** Runs before the batch of rows executes; the batch of reads is left alone. */
   beforeBatch?: () => Promise<void> | void;
   /** Runs after it executes, before the caller is told anything. */
   afterBatch?: () => Promise<void> | void;
@@ -160,7 +161,7 @@ async function installDbWrapper(stub: DurableObjectStub, hooks: DbHooks): Promis
             if (prop === "bind") {
               return (...args: unknown[]) => {
                 const bound = target.bind(...args);
-                return new Proxy(bound, {
+                return noteRead(sql, new Proxy(bound, {
                   get(boundTarget, boundProp) {
                     if (boundProp === "run") {
                       return async () => {
@@ -173,7 +174,7 @@ async function installDbWrapper(stub: DurableObjectStub, hooks: DbHooks): Promis
                     const value = Reflect.get(boundTarget, boundProp);
                     return typeof value === "function" ? value.bind(boundTarget) : value;
                   },
-                });
+                }));
               };
             }
             const value = Reflect.get(target, prop, receiver);
@@ -182,6 +183,7 @@ async function installDbWrapper(stub: DurableObjectStub, hooks: DbHooks): Promis
         });
       },
       async batch(statements: unknown[]) {
+        if (isReadBatch(statements)) return inner.batch(statements as never);
         await hooks.beforeBatch?.();
         const appended = hooks.appendToBatch?.(inner) ?? [];
         // The guard delete is the batch's last statement, and the splice keeps
@@ -474,6 +476,10 @@ async function editedProject(label: string) {
   const stub = trackedStub(fixture.projectId);
   const socket = await openSocket(fixture, "new");
   const state = await drainAcceptanceFrames(socket);
+  // A change no save has written, so the next one has a blob and a row to write.
+  await runInDurableObject(stub, (instance) => {
+    (instance as unknown as Internals).ydoc.getArray<Y.Map<unknown>>("stories").get(0).set("draft", true);
+  });
   return { fixture, stub, socket, state };
 }
 

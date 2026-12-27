@@ -4,7 +4,7 @@
  * wrote and when it wrote it, and each invite link still outstanding. It
  * never calls GitHub.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { and, asc, eq, gt, isNull, or } from "drizzle-orm";
 import { project_invites, project_members, users } from "~/db/schema";
@@ -48,8 +48,9 @@ export interface TeamRoster {
  */
 const LISTING_CONFIRMED = true;
 
-export async function loadTeamRoster(db: ReturnType<typeof getDb>, projectId: number): Promise<TeamRoster> {
-  const members = await db
+/** The roster's two reads, and the function that builds the roster from their answers, for a caller's own batch. */
+export function teamRosterReads(db: ReturnType<typeof getDb>, projectId: number) {
+  const members = db
     .select({
       userId: project_members.user_id,
       githubId: users.github_id,
@@ -66,23 +67,29 @@ export async function loadTeamRoster(db: ReturnType<typeof getDb>, projectId: nu
     .innerJoin(users, eq(users.id, project_members.user_id))
     .where(eq(project_members.project_id, projectId))
     .orderBy(asc(project_members.id));
-  const times = members.map((m) => m.checkedAt).filter((c): c is string => c !== null);
-  const newest = times.length > 0 ? times.sort().at(-1)! : null;
-  const rows = members.map((m): TeamRosterRow => {
-    const stage = stageFor("member", m.access, LISTING_CONFIRMED);
-    const state = teamRowState({ ...m, stage }, ADD_ATTEMPT_CAP);
-    return {
-      userId: m.userId,
-      githubId: m.githubId,
-      username: m.username,
-      role: m.role,
-      state,
-      error: m.error,
-      checkedAt: m.checkedAt,
-      behind: isBehindNewest(m.checkedAt, newest),
-    };
-  });
-  return { rows, invited: await loadOutstandingInvites(db, projectId), checkedAt: newest };
+  const finish = (
+    memberRows: Awaited<typeof members>,
+    inviteRows: Awaited<ReturnType<typeof outstandingInvitesQuery>>,
+  ): TeamRoster => {
+    const times = memberRows.map((m) => m.checkedAt).filter((c): c is string => c !== null);
+    const newest = times.length > 0 ? times.sort().at(-1)! : null;
+    const rows = memberRows.map((m): TeamRosterRow => {
+      const stage = stageFor("member", m.access, LISTING_CONFIRMED);
+      const state = teamRowState({ ...m, stage }, ADD_ATTEMPT_CAP);
+      return {
+        userId: m.userId,
+        githubId: m.githubId,
+        username: m.username,
+        role: m.role,
+        state,
+        error: m.error,
+        checkedAt: m.checkedAt,
+        behind: isBehindNewest(m.checkedAt, newest),
+      };
+    });
+    return { rows, invited: outstandingInvitesOf(inviteRows), checkedAt: newest };
+  };
+  return { reads: [members, outstandingInvitesQuery(db, projectId)] as const, finish };
 }
 
 /** A run stamps all its rows alike and runs are an interval apart; an action's stamp falls within one. */
@@ -96,8 +103,8 @@ function isBehindNewest(checkedAt: string | null, newest: string | null): boolea
  * nobody can follow: single-use links not used and not cancelled. A course
  * code is standing infrastructure and is not an invitation.
  */
-async function loadOutstandingInvites(db: ReturnType<typeof getDb>, projectId: number): Promise<TeamInvitedRow[]> {
-  const invites = await db
+function outstandingInvitesQuery(db: ReturnType<typeof getDb>, projectId: number) {
+  return db
     .select({ token: project_invites.token, expiresAt: project_invites.expires_at })
     .from(project_invites)
     .where(
@@ -109,6 +116,9 @@ async function loadOutstandingInvites(db: ReturnType<typeof getDb>, projectId: n
       ),
     )
     .orderBy(asc(project_invites.id));
+}
+
+function outstandingInvitesOf(invites: Array<{ token: string; expiresAt: string | null }>): TeamInvitedRow[] {
   const state = teamRowState(
     { role: "collaborator", stage: stageFor("invite", null, LISTING_CONFIRMED), addState: null, attempts: 0, owed: true },
     ADD_ATTEMPT_CAP,

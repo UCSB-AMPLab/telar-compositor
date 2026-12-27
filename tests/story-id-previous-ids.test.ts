@@ -8,7 +8,7 @@
  * Run against SQLite with the repository's migrations, through the Durable
  * Object's own snapshot.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -136,20 +136,23 @@ function newStory(storyId: string) {
  * the re-INSERT reads it: the stale-`_id` branch with a surviving row.
  */
 function withStoriesUnlisted(): D1Database {
-  const listing = "SELECT id, story_id FROM stories WHERE project_id = ? ORDER BY id";
+  const listing = /^SELECT id, story_id, .* FROM stories WHERE project_id = \? ORDER BY id$/;
   const db = Object.create(memory) as MemoryD1;
   db.prepare = (sql: string) => {
-    if (sql === listing) unlisted++;
-    return memory.prepare(sql === listing ? "SELECT id, story_id FROM stories WHERE project_id = ? AND 0" : sql);
+    if (!listing.test(sql)) return memory.prepare(sql);
+    unlisted++;
+    return memory.prepare("SELECT id, story_id FROM stories WHERE project_id = ? AND 0");
   };
   return asD1(db);
 }
 
-/** The database with story row `rowId` deleted just before the snapshot's batch runs. */
+/** The database with story row `rowId` deleted just before the snapshot's batch of rows runs. */
 function withRowGoneBeforeBatch(rowId: number): D1Database {
   const db = Object.create(memory) as MemoryD1;
   db.batch = async (statements) => {
-    memory.raw.prepare("DELETE FROM stories WHERE id = ?").run(rowId);
+    if (!(statements[0] as unknown as { sql: string }).sql.startsWith("SELECT")) {
+      memory.raw.prepare("DELETE FROM stories WHERE id = ?").run(rowId);
+    }
     return memory.batch(statements);
   };
   return asD1(db);

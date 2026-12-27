@@ -46,12 +46,14 @@
  * repository's value (`CONFIG_COLUMNS` leaves it out). A change to
  * snapshot-written content goes through the document: the editor, or a server
  * path that posts to one of this object's routes (the sync ingest,
- * `/reset-page-frontmatter`). The snapshot's UPDATE statements below are the
- * list of what it overwrites. `/reset` rebuilds the document from the
+ * `/reset-page-frontmatter`). The assignments of the snapshot's UPDATEs below
+ * are the list of what it overwrites. Each snapshot walks the whole document
+ * and reads every row, and sends an UPDATE only for a row that holds something
+ * else (`saved-rows.ts`). `/reset` rebuilds the document from the
  * rows, but it is the recovery for a halted project and discards every edit
  * since the last snapshot; it is not a way to apply a hand-edited row.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import * as Y from "yjs";
@@ -76,7 +78,7 @@ import {
 import type { EditsByPath } from "./collaboration-helpers";
 import { mergeEditingTime, peekTimeCredits, proseFieldNames, seedTimeLedger, settleTimeCredits, settleWords } from "./contribution-metrics";
 import { countWords } from "~/lib/contributions";
-import { PARKED_KEY_GLOB, PARKED_KEY_PREFIX, PLACEHOLDER_KEY_GLOB, PLACEHOLDER_KEY_PREFIX } from "~/lib/parking-key";
+import { isParkingKey, PARKED_KEY_PREFIX, parkingKeySql, PLACEHOLDER_KEY_PREFIX } from "~/lib/parking-key";
 import { promoteModelledExtras, MODELLED_OBJECT_EXTRA_ALIASES } from "~/lib/extra-columns.server";
 import { OBJECT_FIELD_YDOC_KIND } from "~/lib/column-mapping";
 import type { PromotedExtras } from "~/lib/extra-columns.server";
@@ -186,6 +188,11 @@ import {
   type ObjectRenameOutcome,
 } from "./object-rename";
 import { isHeldTermId } from "~/lib/csv-records";
+import {
+  childRows, contributionStands, contributorKey, holdsDocument, indexEntityKeys, leavesRow, readSavedRows,
+  timeCreditStands, writes, writesUnlessNull,
+} from "./saved-rows";
+import type { Assignment, EntityKeyIndex, SavedRow, SavedRows, SavedTable } from "./saved-rows";
 import { resetPageFrontmatter } from "~/lib/page-frontmatter-reset";
 import { dropStrandedMarkers, markerAllowed, markerCourse } from "./course-marker-invariant";
 import { removeObjectColumn, removeStoryColumns, storyColumnDetail, tableColumnDetail, withoutColumns } from "~/lib/story-columns";
@@ -619,9 +626,10 @@ export interface PhaseEntry {
   debt: { records: number; bytes: number } | null;
 }
 
-/** What an uncertain D1 write was settled as. */
+/** What an uncertain D1 write was settled as; `current` is a write the row did not need. */
 export type WriteOutcome =
   | "not_attempted"
+  | "current"
   | "landed"
   | "adopted"
   | "not_landed"
@@ -1751,22 +1759,6 @@ function pageFrontmatterBind(pageMap: Y.Map<unknown>): string | null {
 }
 
 /**
- * What one `SELECT id, <human key> FROM <table> WHERE project_id = ?` yields,
- * indexed for its two consumers: orphan detection walks `ids`, while the
- * dedupe keeper and the stale-`_id` adopt branch ask `keyToId` which row owns
- * a given human key. `everyKey` is the same with the empty key too, which
- * `keyToId` leaves out as no key at all: objects(project_id, object_id) covers
- * it, so a row holding `""` blocks another from taking it, and the snapshot's
- * writes under a UNIQUE index ask `everyKey`. Read once per table per
- * snapshot.
- */
-interface EntityKeyIndex {
-  ids: ReadonlySet<number>;
-  keyToId: ReadonlyMap<string, number>;
-  everyKey: ReadonlyMap<string, number>;
-}
-
-/**
  * What one entity INSERT did in D1.
  *
  * `failure` separates the two ways a wrapper comes back without a usable id,
@@ -1832,6 +1824,9 @@ function keyWritten(unique: UniqueKey | undefined, id: number, key: string): Arr
   return key === "" && unique?.blankKeepsKey ? [] : [{ id, key }];
 }
 
+/** What a flat pipeline's UPDATE assigns to row `targetId`, in SET order. */
+type FlatUpdate = (m: Y.Map<unknown>, index: number, targetId: number) => Assignment[];
+
 /** A flat pipeline's INSERT wrapper, as `snapshotFlatEntity` calls it. */
 type FlatInsert = (
   m: Y.Map<unknown>,
@@ -1854,12 +1849,6 @@ const OBJECTS_UNIQUE_KEY: UniqueKey = {
 };
 
 /**
- * A page's slug names its file, so a new page at a slug an unclaimed row
- * holds is that row again: either the page's own row, which an instance
- * evicted between its INSERT and its blob write has lost the `_id` of, or a
- * deleted page's, whose file the new page is written to.
- */
-/**
  * The slug a page the document leaves unkeyed is written: the one it has,
  * unless that is a parking or placeholder key (`PAGES_UNIQUE_KEY`), which a
  * row keeps only while a snapshot is in flight. Such a row takes the empty
@@ -1868,7 +1857,7 @@ const OBJECTS_UNIQUE_KEY: UniqueKey = {
  * bind, the empty slug, as `uniqueKeySet` keeps one per column.
  */
 const UNPARKED_BLANK_SLUG_SQL =
-  `CASE WHEN slug GLOB '${PLACEHOLDER_KEY_GLOB}' OR slug GLOB '${PARKED_KEY_GLOB}' THEN ` +
+  `CASE WHEN ${parkingKeySql("slug")} THEN ` +
   "(SELECT CASE WHEN COUNT(held.id) > 0 THEN project_pages.slug ELSE wanted.k END " +
   "FROM (SELECT ? AS k) AS wanted LEFT JOIN project_pages AS held ON held.project_id = project_pages.project_id " +
   "AND held.slug = wanted.k AND held.id <> project_pages.id) ELSE slug END";
@@ -1881,6 +1870,12 @@ const UNPARKED_BLANK_SLUG_SQL =
  */
 const ADOPTED_MARK = "_adopted";
 
+/**
+ * A page's slug names its file, so a new page at a slug an unclaimed row
+ * holds is that row again: either the page's own row, which an instance
+ * evicted between its INSERT and its blob write has lost the `_id` of, or a
+ * deleted page's, whose file the new page is written to.
+ */
 const PAGES_UNIQUE_KEY: UniqueKey = {
   ...OBJECTS_UNIQUE_KEY,
   blankKeepsKey: true,
@@ -9230,6 +9225,19 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       }
     }
     this.docWrite = held + 1;
+    await this.settleExactBase(generation, seq);
+  }
+
+  /**
+   * Settle what the row holding an exact base at `seq` makes redundant: the
+   * tail counted above an older base, the storage base's header, and the log's
+   * records at or below `seq`.
+   *
+   * A snapshot that finds its document already in the row runs this too. The
+   * write that put it there may have stopped at the header, and nothing else
+   * would complete it.
+   */
+  private async settleExactBase(generation: number, seq: number): Promise<void> {
     // Before the fallible cleanup and before the batch, whatever either does:
     // the row holds a base at `seq` from here on, and a counter describing an
     // older base would compact a document that has just been folded. A record
@@ -11268,9 +11276,14 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * and silently drop every config/landing edit forever (the same strand class
    * as Fix A). So we SELECT-guard: UPDATE when the row exists, INSERT-on-missing
    * otherwise. `project_config`/`project_landing` have no UNIQUE(project_id)
-   * index, hence the explicit existence check rather than ON CONFLICT.
+   * index, hence the explicit existence check rather than ON CONFLICT, and an
+   * UPDATE that reaches every row the project has.
+   *
+   * `updated_at` is this snapshot's own clock, so it is left out of the
+   * comparison: it moves with a value and never on its own, and the settings
+   * of a published site that is only open do not read as changed.
    */
-  private async snapshotConfig(statements: D1PreparedStatement[], now: string): Promise<void> {
+  private snapshotConfig(statements: D1PreparedStatement[], now: string, saved: SavedRows): void {
     // 3. Snapshot config
     const config = this.ydoc.getMap<unknown>("config");
     const landingRead = readYMap(config.get("landing"));
@@ -11279,25 +11292,17 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     }
     const landing = landingRead.ok ? landingRead.value : undefined;
 
-    // Which columns this UPDATE writes, and what each one binds. Both lists
-    // are built in the same pass over one table, so a column dropped from the
-    // SET list drops its bind with it and the pairing cannot drift.
-    const configExists = await this.env.DB
-      .prepare("SELECT id FROM project_config WHERE project_id = ?")
-      .bind(this.projectId)
-      .first<{ id: number }>();
-    const columns: string[] = [];
-    const configVals: unknown[] = [];
+    // Which columns this statement writes, and what each one binds.
+    const configExists = saved.config.length > 0;
+    const values: Assignment[] = [];
     for (const entry of CONFIG_COLUMNS) {
       const read = entry.read(config.get(entry.key));
       if (read.ok) {
-        columns.push(entry.column);
-        configVals.push(read.value);
+        values.push(writes(entry.column, read.value));
         continue;
       }
       if (read.reason === "missing" && !entry.holdOnMissing) {
-        columns.push(entry.column);
-        configVals.push(entry.unset);
+        values.push(writes(entry.column, entry.unset));
         continue;
       }
       // A value the snapshot cannot read is HELD: the column is left out of
@@ -11306,31 +11311,21 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // the blob is written and no window a direct writer of `project_config`
       // could be overwritten in. On the INSERT branch there is nothing to
       // hold, so the column binds the value an untouched project writes.
-      this.reportConfigHold(entry.key, typeNameOf(config.get(entry.key)), Boolean(configExists));
+      this.reportConfigHold(entry.key, typeNameOf(config.get(entry.key)), configExists);
       if (configExists) continue;
-      columns.push(entry.column);
-      configVals.push(entry.unset);
+      values.push(writes(entry.column, entry.unset));
     }
-    columns.push("updated_at");
-    configVals.push(now);
 
     if (configExists) {
-      statements.push(
-        this.env.DB
-          .prepare(
-            `UPDATE project_config SET ${columns.map((c) => `${c} = ?`).join(", ")} ` +
-            "WHERE project_id = ?",
-          )
-          .bind(...configVals, this.projectId),
-      );
+      this.updateSingleton(statements, "project_config", values, saved.config, now);
     } else {
       statements.push(
         this.env.DB
           .prepare(
-            `INSERT INTO project_config (project_id, ${columns.join(", ")}) ` +
-            `VALUES (${new Array(columns.length + 1).fill("?").join(", ")})`,
+            `INSERT INTO project_config (project_id, ${values.map((v) => v.column).join(", ")}, updated_at) ` +
+            `VALUES (${new Array(values.length + 2).fill("?").join(", ")})`,
           )
-          .bind(this.projectId, ...configVals),
+          .bind(this.projectId, ...values.map((v) => v.value), now),
       );
     }
 
@@ -11342,27 +11337,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // on the INSERT, where there is no prior value for a null to stand for
       // and it would write NULL instead.
       const landingKeys = ["stories_heading", "stories_intro", "objects_heading", "objects_intro", "welcome_body"];
-      const landingExists = await this.env.DB
-        .prepare("SELECT id FROM project_landing WHERE project_id = ?")
-        .bind(this.projectId)
-        .first<{ id: number }>();
-      if (landingExists) {
-        statements.push(
-          this.env.DB
-            .prepare(
-              "UPDATE project_landing SET " +
-              "stories_heading = COALESCE(?, stories_heading), " +
-              "stories_intro = COALESCE(?, stories_intro), " +
-              "objects_heading = COALESCE(?, objects_heading), " +
-              "objects_intro = COALESCE(?, objects_intro), " +
-              "welcome_body = COALESCE(?, welcome_body), updated_at = ? " +
-              "WHERE project_id = ?",
-            )
-            .bind(
-              ...landingKeys.map((key) => proseUpdateBind("landing", landing, key)),
-              now,
-              this.projectId,
-            ),
+      if (saved.landing.length > 0) {
+        this.updateSingleton(
+          statements, "project_landing",
+          landingKeys.map((key) => writesUnlessNull(key, proseUpdateBind("landing", landing, key))),
+          saved.landing, now,
         );
       } else {
         statements.push(
@@ -11380,6 +11359,51 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         );
       }
     }
+  }
+
+  /** UPDATE a project's settings or landing row, unless every value is there already. */
+  private updateSingleton(
+    statements: D1PreparedStatement[],
+    table: string,
+    values: readonly Assignment[],
+    held: readonly SavedRow[],
+    now: string,
+  ): void {
+    if (held.every((row) => leavesRow(values, row))) return;
+    statements.push(
+      this.env.DB
+        .prepare(`UPDATE ${table} SET ${[...values.map((v) => v.sql), "updated_at = ?"].join(", ")} WHERE project_id = ?`)
+        .bind(...values.map((v) => v.value), now, this.projectId),
+    );
+  }
+
+  /** The UPDATE of one entity row. */
+  private rowUpdate(table: string, id: number, assignments: readonly Assignment[]): D1PreparedStatement {
+    return this.env.DB
+      .prepare(`UPDATE ${table} SET ${assignments.map((a) => a.sql).join(", ")} WHERE id = ?`)
+      .bind(...assignments.map((a) => a.value), id);
+  }
+
+  /** Queue the UPDATE of one entity row, unless `held`, the row D1 has, holds every value already. */
+  private queueUpdate(
+    statements: D1PreparedStatement[], table: string, id: number, assignments: readonly Assignment[], held: SavedRow,
+  ): void {
+    if (!leavesRow(assignments, held)) statements.push(this.rowUpdate(table, id, assignments));
+  }
+
+  /**
+   * Who last edited a row and when, as an UPDATE writes them. COALESCE, so a
+   * row this window saw no edit to keeps the editor and the time it already
+   * had: the snapshot's own clock says when IT ran and nothing about any one
+   * row. A row nobody has touched since `last_edited_by` shipped stays null,
+   * which reads as not recorded.
+   */
+  private authorship(edits: ReadonlyMap<string, { at: string; by: number }>, id: number): Assignment[] {
+    const edit = edits.get(String(id));
+    return [
+      writesUnlessNull("last_edited_by", edit?.by ?? null),
+      writesUnlessNull("updated_at", edit?.at ?? null),
+    ];
   }
 
   /**
@@ -11682,9 +11706,10 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   private async snapshotStories(
     statements: D1PreparedStatement[],
     now: string,
-    prefetched: EntityKeyIndex,
+    saved: SavedRows,
   ): Promise<boolean> {
     let didBackfill = false;
+    const prefetched = saved.stories;
     // Who last edited each story, step and layer, and when — derived from the
     // field paths the handler stamped. Computed once for the whole walk: the
     // alternative for the time is `now` on every row, which is the snapshot's
@@ -11698,8 +11723,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     //    absent from the Y.Array, and cascade deletes (story → steps → layers).
     const storiesArray = this.ydoc.getArray<Y.Map<unknown>>("stories");
 
-    // D1's story ids, read once in `doSnapshot` and shared with the dedupe
-    // keeper. Copied because the orphan pass consumes the set.
+    // D1's story ids, read in `doSnapshot` and shared with the dedupe keeper.
+    // Copied because the orphan pass consumes the set.
     const d1StoryIds = new Set(prefetched.ids);
 
     // Walk in order_key order, not array order: the array position carries no
@@ -11794,46 +11819,36 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         statements.push(...this.previousStoryIdStatement(storyId, surviving?.story_id, renderedKey(storyMap.get("story_id")), now));
       } else {
         statements.push(...this.previousStoryFileStatement(storyId, renderedKey(storyMap.get("story_id")), prefetched));
-        statements.push(
-          this.env.DB
-            .prepare(
-              // story_id is written only when the document states a key, on
-              // the terms `snapshotPages` writes a page's slug:
-              // stories(project_id, story_id) is UNIQUE (migration 0002) and
-              // this UPDATE rides in the atomic D1 batch, so an empty key,
-              // which `deduplicateYArray` does not settle, keeps the id D1
-              // holds rather than risk two rows writing one.
-              // COALESCE on the three prose columns, so a value the snapshot
-              // cannot read leaves the column D1 holds standing instead of
-              // overwriting it with a render no editor could have produced.
-              "UPDATE stories SET story_id = COALESCE(NULLIF(?, ''), story_id), " +
-              "title = COALESCE(?, title), " +
-              "subtitle = COALESCE(?, subtitle), byline = COALESCE(?, byline), " +
-              "\"order\" = ?, order_key = ?, private = ?, draft = ?, show_sections = ?, " +
-              // COALESCE, so a story this window saw no edit to keeps the
-              // editor it already had. A story nobody has touched since the
-              // column shipped stays null, which reads as not recorded.
-              "last_edited_by = COALESCE(?, last_edited_by), " +
-              // COALESCE for the same reason: the snapshot writes every story
-              // in one batch, so its own clock says when IT ran and nothing
-              // about any one story.
-              "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-            )
-            .bind(
-              renderedKey(storyMap.get("story_id")),
-              proseUpdateBind("stories", storyMap, "title"),
-              proseUpdateBind("stories", storyMap, "subtitle"),
-              proseUpdateBind("stories", storyMap, "byline"),
-              si, // dense rank in order_key order — what project.csv publishes
-              orderKeyBind(storyMap),
-              flagBind(storyMap.get("private")),
-              flagBind(storyMap.get("draft")),
-              flagBind(storyMap.get("show_sections")),
-              storyEdits.get(String(storyId))?.by ?? null,
-              storyEdits.get(String(storyId))?.at ?? null,
-              storyId,
-            ),
-        );
+        const key = renderedKey(storyMap.get("story_id"));
+        const assignments = [
+          // story_id is written only when the document states a key, on
+          // the terms `snapshotPages` writes a page's slug:
+          // stories(project_id, story_id) is UNIQUE (migration 0002) and
+          // this UPDATE rides in the atomic D1 batch, so an empty key,
+          // which `deduplicateYArray` does not settle, keeps the id D1
+          // holds rather than risk two rows writing one.
+          {
+            column: "story_id",
+            sql: "story_id = COALESCE(NULLIF(?, ''), story_id)",
+            value: key,
+            leaves: (stored: unknown) => key === "" || stored === key,
+          },
+          // COALESCE on the three prose columns, so a value the snapshot
+          // cannot read leaves the column D1 holds standing instead of
+          // overwriting it with a render no editor could have produced.
+          writesUnlessNull("title", proseUpdateBind("stories", storyMap, "title")),
+          writesUnlessNull("subtitle", proseUpdateBind("stories", storyMap, "subtitle")),
+          writesUnlessNull("byline", proseUpdateBind("stories", storyMap, "byline")),
+          writes("order", si), // dense rank in order_key order — what project.csv publishes
+          writes("order_key", orderKeyBind(storyMap)),
+          writes("private", flagBind(storyMap.get("private"))),
+          writes("draft", flagBind(storyMap.get("draft"))),
+          writes("show_sections", flagBind(storyMap.get("show_sections"))),
+          ...this.authorship(storyEdits, storyId),
+        ];
+        // A story `parkRenamedStories` moves aside is one whose key differs, so
+        // the UPDATE that brings it back is always queued.
+        this.queueUpdate(statements, "stories", storyId, assignments, prefetched.rows.get(storyId)!);
         statements.push(...this.previousStoryIdStatement(
           storyId, [...prefetched.keyToId].find(([, id]) => id === storyId)?.[0], renderedKey(storyMap.get("story_id")), now,
         ));
@@ -11848,11 +11863,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // has, and that is not the same answer — sweeping on it would delete
       // every step row the project holds because the walk found none.
       const stepsRead = readYArray(storyMap.get("steps"));
-      const d1StepsResult = await this.env.DB
-        .prepare("SELECT id FROM steps WHERE story_id = ?")
-        .bind(storyId)
-        .all<{ id: number }>();
-      const d1StepIds = new Set(d1StepsResult.results.map((r) => r.id));
+      const d1Steps = childRows(saved.steps, storyId);
+      const d1StepIds = new Set(d1Steps.keys());
 
       if (!stepsRead.ok && stepsRead.reason === "wrong_type") {
         this.reportMalformed("stories", `stories[${si}].steps`, stepsRead.found);
@@ -11900,50 +11912,34 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
             stepId = r.id;
             if (r.failure === "insert") continue;
           } else {
-            statements.push(
-              this.env.DB
-                .prepare(
-                  "UPDATE steps SET step_number = ?, order_key = ?, kind = ?, object_id = ?, " +
-                  "x = ?, y = ?, zoom = ?, " +
-                  // COALESCE on the three prose columns: a value the snapshot
-                  // cannot read leaves D1's standing rather than blanking it.
-                  "page = ?, question = COALESCE(?, question), " +
-                  "answer = COALESCE(?, answer), alt_text = COALESCE(?, alt_text), " +
-                  "clip_start = ?, clip_end = ?, loop = ?, extra_columns = ?, " +
-                  "last_edited_by = COALESCE(?, last_edited_by), " +
-                  "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-                )
-                .bind(
-                  sti + 1, // dense rank in order_key order — what story.csv publishes
-                  orderKeyBind(stepMap),
-                  renderedValue(stepMap.get("kind"), "media"),
-                  renderedKey(stepMap.get("object_id")),
-                  coordinateBind(stepMap.get("x")),
-                  coordinateBind(stepMap.get("y")),
-                  coordinateBind(stepMap.get("zoom")),
-                  renderedValue(stepMap.get("page")),
-                  proseUpdateBind("steps", stepMap, "question"),
-                  proseUpdateBind("steps", stepMap, "answer"),
-                  proseUpdateBind("steps", stepMap, "alt_text"),
-                  renderedValue(stepMap.get("clip_start")),
-                  renderedValue(stepMap.get("clip_end")),
-                  renderedValue(stepMap.get("loop")),
-                  stepExtraColumnsBind(stepMap),
-                  stepEdits.get(String(stepId))?.by ?? null,
-                  stepEdits.get(String(stepId))?.at ?? null,
-                  stepId,
-                ),
-            );
+            const assignments = [
+              writes("step_number", sti + 1), // dense rank in order_key order — what story.csv publishes
+              writes("order_key", orderKeyBind(stepMap)),
+              writes("kind", renderedValue(stepMap.get("kind"), "media")),
+              writes("object_id", renderedKey(stepMap.get("object_id"))),
+              writes("x", coordinateBind(stepMap.get("x"))),
+              writes("y", coordinateBind(stepMap.get("y"))),
+              writes("zoom", coordinateBind(stepMap.get("zoom"))),
+              writes("page", renderedValue(stepMap.get("page"))),
+              // COALESCE on the three prose columns: a value the snapshot
+              // cannot read leaves D1's standing rather than blanking it.
+              writesUnlessNull("question", proseUpdateBind("steps", stepMap, "question")),
+              writesUnlessNull("answer", proseUpdateBind("steps", stepMap, "answer")),
+              writesUnlessNull("alt_text", proseUpdateBind("steps", stepMap, "alt_text")),
+              writes("clip_start", renderedValue(stepMap.get("clip_start"))),
+              writes("clip_end", renderedValue(stepMap.get("clip_end"))),
+              writes("loop", renderedValue(stepMap.get("loop"))),
+              writes("extra_columns", stepExtraColumnsBind(stepMap)),
+              ...this.authorship(stepEdits, stepId),
+            ];
+            this.queueUpdate(statements, "steps", stepId, assignments, d1Steps.get(stepId)!);
             d1StepIds.delete(stepId);
           }
 
           // --- layers for this step ---
           const layersRead = readYArray(stepMap.get("layers"));
-          const d1LayersResult = await this.env.DB
-            .prepare("SELECT id FROM layers WHERE step_id = ?")
-            .bind(stepId)
-            .all<{ id: number }>();
-          const d1LayerIds = new Set(d1LayersResult.results.map((r) => r.id));
+          const d1Layers = childRows(saved.layers, stepId);
+          const d1LayerIds = new Set(d1Layers.keys());
 
           if (!layersRead.ok && layersRead.reason === "wrong_type") {
             this.reportMalformed(
@@ -11987,34 +11983,17 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
                 const r = await this.insertLayerRow(layerMap, stepId, li + 1, now, this.editorForInsert(layerMap, layerEdits), layerId);
                 if (r.backfilled) didBackfill = true;
               } else {
-                statements.push(
-                  this.env.DB
-                    .prepare(
-                      // COALESCE on the three prose columns: a value the
-                      // snapshot cannot read leaves D1's standing.
-                      "UPDATE layers SET layer_number = ?, order_key = ?, " +
-                      "title = COALESCE(?, title), " +
-                      "button_label = COALESCE(?, button_label), " +
-                      "content = COALESCE(?, content), " +
-                      "last_edited_by = COALESCE(?, last_edited_by), " +
-                      // COALESCE, so a layer nobody touched keeps the time it
-                      // already had. Binding `now` for every layer is what makes
-                      // this column read as one instant across a whole project:
-                      // the snapshot writes them all together, so its clock
-                      // says when IT ran and nothing about any row.
-                      "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-                    )
-                    .bind(
-                      li + 1, // dense rank in order_key order
-                      orderKeyBind(layerMap),
-                      proseUpdateBind("layers", layerMap, "title"),
-                      proseUpdateBind("layers", layerMap, "button_label"),
-                      proseUpdateBind("layers", layerMap, "content"),
-                      layerEdits.get(String(layerId))?.by ?? null,
-                      layerEdits.get(String(layerId))?.at ?? null,
-                      layerId,
-                    ),
-                );
+                const assignments = [
+                  writes("layer_number", li + 1), // dense rank in order_key order
+                  writes("order_key", orderKeyBind(layerMap)),
+                  // COALESCE on the three prose columns: a value the
+                  // snapshot cannot read leaves D1's standing.
+                  writesUnlessNull("title", proseUpdateBind("layers", layerMap, "title")),
+                  writesUnlessNull("button_label", proseUpdateBind("layers", layerMap, "button_label")),
+                  writesUnlessNull("content", proseUpdateBind("layers", layerMap, "content")),
+                  ...this.authorship(layerEdits, layerId),
+                ];
+                this.queueUpdate(statements, "layers", layerId, assignments, d1Layers.get(layerId)!);
                 d1LayerIds.delete(layerId);
               }
             }
@@ -12049,15 +12028,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // DELETE orphan stories (cascade: layers → steps → story)
     const firstOrphanStatement = statements.length;
     for (const orphanStoryId of d1StoryIds) {
-      const orphanStepsResult = await this.env.DB
-        .prepare("SELECT id FROM steps WHERE story_id = ?")
-        .bind(orphanStoryId)
-        .all<{ id: number }>();
-      for (const s of orphanStepsResult.results) {
+      for (const orphanStepId of childRows(saved.steps, orphanStoryId).keys()) {
         statements.push(
           this.env.DB
             .prepare("DELETE FROM layers WHERE step_id = ?")
-            .bind(s.id),
+            .bind(orphanStepId),
         );
       }
       statements.push(
@@ -12158,40 +12133,6 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   }
 
   /**
-   * Sections 6–8: the flat single-table pipelines — objects, glossary terms,
-   * pages — share ONE INSERT / UPDATE / DELETE shape with a stale-`_id`
-   * "adopt-or-re-INSERT" branch, walked here once.
-   *
-   * Only these three flat pipelines belong here. stories/steps/layers do NOT:
-   * they own FK children and cascade-delete, and they DELIBERATELY never adopt a
-   * live same-key row (adopting would silently clobber the live row's children) —
-   * see snapshotStories, which keeps its own nested walker.
-   *
-   * Per-entity divergences are explicit parameters, not hidden in shared code:
-   *   - `skip`       — objects skip a row that is BOTH `_validation_state ===
-   *                    "pending"` and `_id === null`, so an unvalidated IIIF
-   *                    manifest never persists. Objects only. A skipped row is
-   *                    withheld from reconciliation entirely, so the predicate
-   *                    must never match a row that has a D1 id — see the note
-   *                    at the skip itself.
-   *   - `pushUpdate` — the in-place UPDATE. It writes the human key (object_id /
-   *                    term_id / slug). `project_pages(project_id, slug)` is
-   *                    UNIQUE, so the pages UPDATE writes a slug only when the
-   *                    document states one (see `snapshotPages`).
-   *                    `index` is the Y.Array position (pages thread it into the
-   *                    `"order"` column; objects/glossary ignore it).
-   *   - `insert`     — the crash-proof insert wrapper (order-aware for pages).
-   * The stale-`_id` else-branch adopts a live same-key row (UPDATE it + backfill
-   * `_id`) when one exists, else re-INSERTs under the stale id.
-   */
-  /**
-   * One `SELECT id, <keyField> FROM <table> WHERE project_id = ?`, shaped for
-   * the two consumers that need it: `ids` is the orphan-detection set, and
-   * `keyToId` answers "which row owns this human key?" for the dedupe keeper
-   * and the stale-`_id` adopt branch. `ids` is handed out by copy at each use
-   * because the orphan pass empties it.
-   */
-  /**
    * The course this site is attached to, read from D1: null when it is in
    * none, including when its course has been deleted. Throws when D1 cannot
    * answer, so a caller never reads a failed read as "in no course", which
@@ -12229,29 +12170,46 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     });
   }
 
+  /** The ids and human keys of one table alone, for a load, which has no other row to compare. */
   private async fetchEntityKeys(table: string, keyField: string): Promise<EntityKeyIndex> {
     const result = await this.env.DB
       .prepare(`SELECT id, ${keyField} FROM ${table} WHERE project_id = ? ORDER BY id`)
       .bind(this.projectId)
       .all<Record<string, unknown>>();
-    const ids = new Set<number>();
-    const everyKey = new Map<string, number>();
-    for (const r of result.results) {
-      const id = r.id as number;
-      ids.add(id);
-      // Where D1 holds one key on several rows (glossary terms written before
-      // migration 0072, and held terms, which the index leaves out), the
-      // lowest id owns it, so the dedupe keeper names the same row every pass.
-      const k = renderedKey(r[keyField] ?? "");
-      if (!everyKey.has(k)) everyKey.set(k, id);
-    }
-    const keyToId = new Map([...everyKey].filter(([k]) => k !== ""));
-    return { ids, keyToId, everyKey };
+    return indexEntityKeys(result.results, keyField);
   }
 
+  /**
+   * Sections 6–8: the flat single-table pipelines — objects, glossary terms,
+   * pages — share ONE INSERT / UPDATE / DELETE shape with a stale-`_id`
+   * "adopt-or-re-INSERT" branch, walked here once.
+   *
+   * Only these three flat pipelines belong here. stories/steps/layers do NOT:
+   * they own FK children and cascade-delete, and they DELIBERATELY never adopt a
+   * live same-key row (adopting would silently clobber the live row's children) —
+   * see snapshotStories, which keeps its own nested walker.
+   *
+   * Per-entity divergences are explicit parameters, not hidden in shared code:
+   *   - `skip`       — objects skip a row that is BOTH `_validation_state ===
+   *                    "pending"` and `_id === null`, so an unvalidated IIIF
+   *                    manifest never persists. Objects only. A skipped row is
+   *                    withheld from reconciliation entirely, so the predicate
+   *                    must never match a row that has a D1 id — see the note
+   *                    at the skip itself.
+   *   - `update`     — what the in-place UPDATE assigns, in SET order. It writes
+   *                    the human key (object_id / term_id / slug).
+   *                    `project_pages(project_id, slug)` is UNIQUE, so the pages
+   *                    UPDATE writes a slug only when the document states one
+   *                    (see `snapshotPages`). `index` is the entity's rank (pages
+   *                    thread it into the `"order"` column; objects/glossary
+   *                    ignore it).
+   *   - `insert`     — the crash-proof insert wrapper (order-aware for pages).
+   * The stale-`_id` else-branch adopts a live same-key row (UPDATE it + backfill
+   * `_id`) when one exists, else re-INSERTs under the stale id.
+   */
   private async snapshotFlatEntity(
     statements: D1PreparedStatement[],
-    prefetched: EntityKeyIndex,
+    prefetched: SavedTable,
     cfg: {
       arrayName: string;
       table: string;
@@ -12260,7 +12218,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // entity is not written at all this snapshot — see `malformedFlags`.
       flagFields?: readonly string[];
       skip?: (m: Y.Map<unknown>) => boolean;
-      pushUpdate: (m: Y.Map<unknown>, index: number, targetId: number) => void;
+      update: FlatUpdate;
       // Writes what a new entity carries that the UPDATE leaves to the row,
       // where the entity takes over a row (`UniqueKey.adoptsUnclaimedHolder`).
       pushAdopted?: (m: Y.Map<unknown>, targetId: number) => void;
@@ -12282,12 +12240,15 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // it inserted under a parking key, with the key each still has to take.
     const written: Array<{ id: number; key: string }> = [];
     const placed: Array<{ id: number; key: string }> = [];
+    // The UPDATEs left out because D1 holds every value they bind. One is
+    // queued after all if its row is parked, or the parking key would stay.
+    const redundant = new Map<number, D1PreparedStatement>();
     // New entities whose key D1 still holds, inserted once the walk has said
     // which rows this pass deletes and renames.
     const deferred: Array<{ m: Y.Map<unknown>; index: number }> = [];
-    // The read is taken once per table in `doSnapshot` and shared with the
-    // dedupe keeper — the orphan set is consumed here, so it arrives as a
-    // fresh copy rather than the shared one.
+    // The read is taken in `doSnapshot` and shared with the dedupe keeper —
+    // the orphan set is consumed here, so it arrives as a fresh copy rather
+    // than the shared one.
     const d1Ids = new Set(prefetched.ids);
     const d1KeyToId = prefetched.keyToId;
 
@@ -12360,7 +12321,10 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
           if (claimed !== undefined) d1Ids.delete(claimed);
         }
       } else if (id !== null && d1Ids.has(id)) {
-        cfg.pushUpdate(m, i, id);
+        const assignments = cfg.update(m, i, id);
+        const update = this.rowUpdate(cfg.table, id, assignments);
+        if (m.get(ADOPTED_MARK) !== true && leavesRow(assignments, prefetched.rows.get(id)!)) redundant.set(id, update);
+        else statements.push(update);
         this.pushMarkedAdoption(cfg, m, id);
         written.push(...keyWritten(cfg.uniqueKey, id, renderedKey(m.get(cfg.keyField))));
         d1Ids.delete(id);
@@ -12371,7 +12335,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         const key = renderedKey(m.get(cfg.keyField));
         const liveId = key ? d1KeyToId.get(key) : undefined;
         if (liveId !== undefined) {
-          cfg.pushUpdate(m, i, liveId);
+          statements.push(this.rowUpdate(cfg.table, liveId, cfg.update(m, i, liveId)));
           written.push({ id: liveId, key });
           const adoptId = liveId;
           this.ydoc.transact(() => { m.set("_id", adoptId); });
@@ -12417,7 +12381,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         this.env.DB.prepare(`DELETE FROM ${cfg.table} WHERE id = ?`).bind(orphanId),
       );
     }
-    this.leadWithFreedKeys(statements, cfg, { firstStatement, firstOrphanStatement }, { written, placed, blocked: late.blocked }, prefetched);
+    this.leadWithFreedKeys(statements, cfg, { firstStatement, firstOrphanStatement }, { written, placed, blocked: late.blocked, redundant }, prefetched);
     return late.backfilled;
   }
 
@@ -12449,14 +12413,14 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    */
   private async insertDeferred(
     statements: D1PreparedStatement[],
-    cfg: { table: string; keyField: string; uniqueKey?: UniqueKey; insert: FlatInsert; pushUpdate: (m: Y.Map<unknown>, index: number, targetId: number) => void; pushAdopted?: (m: Y.Map<unknown>, targetId: number) => void },
+    cfg: { table: string; keyField: string; uniqueKey?: UniqueKey; insert: FlatInsert; update: FlatUpdate; pushAdopted?: (m: Y.Map<unknown>, targetId: number) => void },
     deferred: ReadonlyArray<{ m: Y.Map<unknown>; index: number }>,
     pass: { written: Array<{ id: number; key: string }>; placed: Array<{ id: number; key: string }>; orphans: Set<number>; prefetched: EntityKeyIndex; backfilled: boolean },
   ): Promise<{ backfilled: boolean; blocked: ReadonlySet<number> }> {
     const unique = cfg.uniqueKey;
     if (!unique) return { backfilled: pass.backfilled, blocked: new Set() };
     const keyToId = pass.prefetched.everyKey;
-    const toInsert = unique.adoptsUnclaimedHolder ? this.adoptUnclaimedHolders(cfg, deferred, pass) : deferred;
+    const toInsert = unique.adoptsUnclaimedHolder ? this.adoptUnclaimedHolders(statements, cfg, deferred, pass) : deferred;
     const renamed = pass.written.filter((w) => keyToId.get(w.key) !== w.id);
     const blocked = blockedRenames(renamed, keyToId, pass.orphans, unique.indexed);
     const moving = new Set(renamed.filter((w) => !blocked.has(w.id)).map((w) => w.id));
@@ -12481,7 +12445,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * out of the orphans. Answers the entities left to insert.
    */
   private adoptUnclaimedHolders(
-    cfg: { keyField: string; pushUpdate: (m: Y.Map<unknown>, index: number, targetId: number) => void; pushAdopted?: (m: Y.Map<unknown>, targetId: number) => void },
+    statements: D1PreparedStatement[],
+    cfg: { table: string; keyField: string; update: FlatUpdate; pushAdopted?: (m: Y.Map<unknown>, targetId: number) => void },
     deferred: ReadonlyArray<{ m: Y.Map<unknown>; index: number }>,
     pass: { written: Array<{ id: number; key: string }>; orphans: Set<number>; prefetched: EntityKeyIndex },
   ): Array<{ m: Y.Map<unknown>; index: number }> {
@@ -12493,7 +12458,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         left.push(entry);
         continue;
       }
-      cfg.pushUpdate(entry.m, entry.index, holder);
+      statements.push(this.rowUpdate(cfg.table, holder, cfg.update(entry.m, entry.index, holder)));
       cfg.pushAdopted?.(entry.m, holder);
       pass.written.push({ id: holder, key });
       pass.orphans.delete(holder);
@@ -12524,53 +12489,54 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     statements: D1PreparedStatement[],
     cfg: { table: string; keyField: string; uniqueKey?: UniqueKey },
     at: { firstStatement: number; firstOrphanStatement: number },
-    pass: { written: ReadonlyArray<{ id: number; key: string }>; placed: ReadonlyArray<{ id: number; key: string }>; blocked: ReadonlySet<number> },
+    pass: { written: ReadonlyArray<{ id: number; key: string }>; placed: ReadonlyArray<{ id: number; key: string }>; blocked: ReadonlySet<number>; redundant: ReadonlyMap<number, D1PreparedStatement> },
     prefetched: EntityKeyIndex,
   ): void {
     if (!cfg.uniqueKey) return;
-    const leading = [
-      ...statements.splice(at.firstOrphanStatement),
-      ...this.parkRenamedRows(cfg.table, cfg.keyField, pass, prefetched, cfg.uniqueKey),
-    ];
-    statements.splice(at.firstStatement, 0, ...leading);
+    const { parkSql } = cfg.uniqueKey;
+    const deletions = statements.splice(at.firstOrphanStatement);
+    const parked = this.rowsToPark(pass, prefetched, cfg.uniqueKey);
+    statements.push(...parked.flatMap((id) => pass.redundant.get(id) ?? []));
+    statements.splice(at.firstStatement, 0, ...deletions, ...parked.map((id) =>
+      this.env.DB.prepare(`UPDATE ${cfg.table} SET ${cfg.keyField} = ${parkSql} WHERE id = ?`).bind(id),
+    ));
   }
 
   /**
-   * The SET clause that writes a row's human key under a UNIQUE index, with
-   * its binds. Where another row of the project holds the key when the
-   * statement runs, the row keeps the key it has: the snapshot batch is atomic,
-   * so one refused UPDATE would discard every entity's writes, and every retry
-   * would issue it again. The document still carries the key, and the next
-   * snapshot writes it once the other row has given it up.
+   * The assignment that writes a row's human key under a UNIQUE index. Where
+   * another row of the project holds the key when the statement runs, the row
+   * keeps the key it has: the snapshot batch is atomic, so one refused UPDATE
+   * would discard every entity's writes, and every retry would issue it again.
+   * The document still carries the key, and the next snapshot writes it once
+   * the other row has given it up.
    *
    * A row is parked only where its key is free by the time its UPDATE runs
-   * (`parkRenamedRows`), so what a row keeps here is its own key.
+   * (`rowsToPark`), so what a row keeps here is its own key.
    */
   private uniqueKeySet(
     table: string,
     column: string,
     key: string,
     indexed: boolean,
-  ): { sql: string; binds: unknown[] } {
-    if (!indexed) return { sql: `${column} = ?`, binds: [key] };
+  ): Assignment {
+    if (!indexed) return writes(column, key);
     // One bind and no WHERE inside the assignment, so the SET list keeps one
     // `?` per column: the holder is found by a join against the row being
     // updated, which the subquery reads through the table's own name.
     return {
+      column,
       sql:
         `${column} = (SELECT CASE WHEN COUNT(held.id) > 0 THEN ${table}.${column} ELSE wanted.k END ` +
         `FROM (SELECT ? AS k) AS wanted LEFT JOIN ${table} AS held ON held.project_id = ${table}.project_id ` +
         `AND held.${column} = wanted.k AND held.id <> ${table}.id)`,
-      binds: [key],
+      value: key,
+      leaves: (stored) => stored === key,
     };
   }
 
   /** The UPDATE that gives a row inserted under a parking key its own key. */
   private writeUniqueKey(table: string, column: string, key: string, rowId: number): D1PreparedStatement {
-    const set = this.uniqueKeySet(table, column, key, true);
-    return this.env.DB
-      .prepare(`UPDATE ${table} SET ${set.sql} WHERE id = ?`)
-      .bind(...set.binds, rowId);
+    return this.rowUpdate(table, rowId, [this.uniqueKeySet(table, column, key, true)]);
   }
 
   /**
@@ -12578,17 +12544,15 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * exchange keys, or pass one along a chain, collide on the first UPDATE
    * whatever the walk order, so when a key this pass writes is held by another
    * row this pass renames, every renamed row first moves to its table's
-   * parking key (`UniqueKey.parkSql`). A rename whose key stays held through
-   * the batch (`blockedRenames`) is not parked, so every parked row's UPDATE
-   * finds its key free and no parking key is left in D1.
+   * parking key (`UniqueKey.parkSql`). This answers their ids. A rename whose
+   * key stays held through the batch (`blockedRenames`) is not parked, so every
+   * parked row's UPDATE finds its key free and no parking key is left in D1.
    */
-  private parkRenamedRows(
-    table: string,
-    column: string,
+  private rowsToPark(
     pass: { written: ReadonlyArray<{ id: number; key: string }>; placed: ReadonlyArray<{ id: number; key: string }>; blocked: ReadonlySet<number> },
     d1Keys: EntityKeyIndex,
     unique: UniqueKey,
-  ): D1PreparedStatement[] {
+  ): number[] {
     const writtenIds = new Set(pass.written.map((w) => w.id));
     const renamed = pass.written.filter((w) => d1Keys.everyKey.get(w.key) !== w.id && !pass.blocked.has(w.id));
     const needed = [...renamed, ...pass.placed].some((w) => {
@@ -12596,17 +12560,14 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       const holder = d1Keys.everyKey.get(w.key);
       return holder !== undefined && holder !== w.id && writtenIds.has(holder);
     });
-    if (!needed) return [];
-    return renamed.map((w) =>
-      this.env.DB.prepare(`UPDATE ${table} SET ${column} = ${unique.parkSql} WHERE id = ?`).bind(w.id),
-    );
+    return needed ? renamed.map((w) => w.id) : [];
   }
 
   /** Section 6: objects INSERT (with _id backfill) / UPDATE / DELETE. */
   private snapshotObjects(
     statements: D1PreparedStatement[],
     now: string,
-    prefetched: EntityKeyIndex,
+    prefetched: SavedTable,
   ): Promise<boolean> {
     const objectEdits = rowEditsFromPaths(this.editsByPath, "objects");
     return this.snapshotFlatEntity(statements, prefetched, {
@@ -12624,61 +12585,39 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // `createObjectYMap` sets both, and validation flips the field once, to
       // "valid" or "error", before the first snapshot gives the row an id.
       skip: (m) => m.get("_validation_state") === "pending" && (m.get("_id") ?? null) === null,
-      pushUpdate: (m, _index, targetId) => {
-        const objectId = this.uniqueKeySet(
-          "objects", "object_id", renderedKey(m.get("object_id")), true,
-        );
-        statements.push(
-          this.env.DB
-            .prepare(
-              // object_id is written on every UPDATE, through `uniqueKeySet`:
-              // objects(project_id, object_id) is UNIQUE (migration 0071) and
-              // this UPDATE rides in the atomic batch. origin and
-              // missing_from_repo are D1-only and preserved by omission.
-              // COALESCE on the ten prose columns, so a value the snapshot
-              // cannot read leaves D1's standing. object_id is a human key and
-              // keeps its own rule; the passthrough columns keep theirs.
-              `UPDATE objects SET title = COALESCE(?, title), ${objectId.sql}, ` +
-              "creator = COALESCE(?, creator), description = COALESCE(?, description), " +
-              "alt_text = COALESCE(?, alt_text), " +
-              "source_url = ?, period = COALESCE(?, period), year = COALESCE(?, year), " +
-              "object_type = COALESCE(?, object_type), subjects = COALESCE(?, subjects), " +
-              "source = COALESCE(?, source), credit = COALESCE(?, credit), " +
-              "thumbnail = ?, dimensions = ?, extra_columns = ?, " +
-              "featured = ?, image_available = ?, order_key = ?, course_project_id = ?, " +
-              "last_edited_by = COALESCE(?, last_edited_by), " +
-              "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-            )
-            .bind(
-              proseUpdateBind("objects", m, "title"),
-              ...objectId.binds,
-              proseUpdateBind("objects", m, "creator"),
-              proseUpdateBind("objects", m, "description"),
-              proseUpdateBind("objects", m, "alt_text"),
-              renderedValue(m.get("source_url")),
-              proseUpdateBind("objects", m, "period"),
-              proseUpdateBind("objects", m, "year"),
-              proseUpdateBind("objects", m, "object_type"),
-              proseUpdateBind("objects", m, "subjects"),
-              proseUpdateBind("objects", m, "source"),
-              proseUpdateBind("objects", m, "credit"),
-              renderedValue(m.get("thumbnail")),
-              renderedValue(m.get("dimensions")),
-              this.objectCustomBlob(m),
-              flagBind(m.get("featured")),
-              flagBind(m.get("image_available")),
-              orderKeyBind(m),
-              // Written, not preserved by omission: the marker-clear route
-              // removes the key from the Y.Map and this UPDATE is what makes
-              // D1 agree. Preserving it would leave the delete gate refusing
-              // deletes on objects that are ordinary site objects again.
-              courseMarkerBind(m),
-              objectEdits.get(String(targetId))?.by ?? null,
-              objectEdits.get(String(targetId))?.at ?? null,
-              targetId,
-            ),
-        );
-      },
+      update: (m, _index, targetId) => [
+        // COALESCE on the ten prose columns, so a value the snapshot cannot
+        // read leaves D1's standing. The passthrough columns keep their own
+        // rule. origin and missing_from_repo are D1-only and preserved by
+        // omission.
+        writesUnlessNull("title", proseUpdateBind("objects", m, "title")),
+        // object_id is written on every UPDATE, through `uniqueKeySet`:
+        // objects(project_id, object_id) is UNIQUE (migration 0071) and this
+        // UPDATE rides in the atomic batch.
+        this.uniqueKeySet("objects", "object_id", renderedKey(m.get("object_id")), true),
+        writesUnlessNull("creator", proseUpdateBind("objects", m, "creator")),
+        writesUnlessNull("description", proseUpdateBind("objects", m, "description")),
+        writesUnlessNull("alt_text", proseUpdateBind("objects", m, "alt_text")),
+        writes("source_url", renderedValue(m.get("source_url"))),
+        writesUnlessNull("period", proseUpdateBind("objects", m, "period")),
+        writesUnlessNull("year", proseUpdateBind("objects", m, "year")),
+        writesUnlessNull("object_type", proseUpdateBind("objects", m, "object_type")),
+        writesUnlessNull("subjects", proseUpdateBind("objects", m, "subjects")),
+        writesUnlessNull("source", proseUpdateBind("objects", m, "source")),
+        writesUnlessNull("credit", proseUpdateBind("objects", m, "credit")),
+        writes("thumbnail", renderedValue(m.get("thumbnail"))),
+        writes("dimensions", renderedValue(m.get("dimensions"))),
+        writes("extra_columns", this.objectCustomBlob(m)),
+        writes("featured", flagBind(m.get("featured"))),
+        writes("image_available", flagBind(m.get("image_available"))),
+        writes("order_key", orderKeyBind(m)),
+        // Written, not preserved by omission: the marker-clear route
+        // removes the key from the Y.Map and this UPDATE is what makes
+        // D1 agree. Preserving it would leave the delete gate refusing
+        // deletes on objects that are ordinary site objects again.
+        writes("course_project_id", courseMarkerBind(m)),
+        ...this.authorship(objectEdits, targetId),
+      ],
       // origin is D1-only; carry it across a stale-id re-INSERT (missing_from_repo
       // is likewise D1-only but is re-derived by the next repo sync, so it is
       // left to default here). created_by_actor is D1-only for a stronger
@@ -12819,7 +12758,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   private snapshotGlossary(
     statements: D1PreparedStatement[],
     now: string,
-    prefetched: EntityKeyIndex,
+    prefetched: SavedTable,
   ): Promise<boolean> {
     const termEdits = rowEditsFromPaths(this.editsByPath, "glossary");
     // Every identifier a mint below must avoid: the ones D1 holds for this
@@ -12837,42 +12776,26 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       arrayName: "glossary",
       table: "glossary_terms",
       keyField: "term_id",
-      pushUpdate: (m, _index, targetId) => {
+      update: (m, _index, targetId) => {
         // term_id is a human key, not prose: it binds through `renderedKey`
         // like the page slug, whose sentinel for a value nothing can render
         // is the `""` an unkeyed map already carries. A prose rule here would
         // be an identifier rule.
         const key = renderedKey(m.get("term_id"));
-        const termId = this.uniqueKeySet(
-          "glossary_terms", "term_id", key, inGlossaryIndex(key),
-        );
-        statements.push(
-          this.env.DB
-            .prepare(
-              // term_id is written on every UPDATE, since the glossary editor
-              // renames a term's id, and through `uniqueKeySet`, since
-              // glossary_terms(project_id, term_id) is UNIQUE outside held ids
-              // (migration 0072) and this UPDATE rides in the atomic batch.
-              // COALESCE on the two prose columns, so a value the snapshot
-              // cannot read leaves D1's standing. term_id is a human key and
-              // keeps its own rule.
-              `UPDATE glossary_terms SET title = COALESCE(?, title), ${termId.sql}, ` +
-              "definition = COALESCE(?, definition), " +
-              "kind = COALESCE(?, kind), order_key = ?, " +
-              "last_edited_by = COALESCE(?, last_edited_by), " +
-              "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-            )
-            .bind(
-              proseUpdateBind("glossary", m, "title"),
-              ...termId.binds,
-              proseUpdateBind("glossary", m, "definition"),
-              kindBind(m.get("kind")),
-              orderKeyBind(m),
-              termEdits.get(String(targetId))?.by ?? null,
-              termEdits.get(String(targetId))?.at ?? null,
-              targetId,
-            ),
-        );
+        return [
+          // COALESCE on the two prose columns, so a value the snapshot
+          // cannot read leaves D1's standing.
+          writesUnlessNull("title", proseUpdateBind("glossary", m, "title")),
+          // term_id is written on every UPDATE, since the glossary editor
+          // renames a term's id, and through `uniqueKeySet`, since
+          // glossary_terms(project_id, term_id) is UNIQUE outside held ids
+          // (migration 0072) and this UPDATE rides in the atomic batch.
+          this.uniqueKeySet("glossary_terms", "term_id", key, inGlossaryIndex(key)),
+          writesUnlessNull("definition", proseUpdateBind("glossary", m, "definition")),
+          writesUnlessNull("kind", kindBind(m.get("kind"))),
+          writes("order_key", orderKeyBind(m)),
+          ...this.authorship(termEdits, targetId),
+        ];
       },
       // related_terms and extra_columns are D1-only passthroughs; carry them
       // across a stale-id re-INSERT so the recreated term keeps them (the Y.Doc
@@ -13022,7 +12945,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   private snapshotPages(
     statements: D1PreparedStatement[],
     now: string,
-    prefetched: EntityKeyIndex,
+    prefetched: SavedTable,
   ): Promise<boolean> {
     const pageEdits = rowEditsFromPaths(this.editsByPath, "pages");
     return this.snapshotFlatEntity(statements, prefetched, {
@@ -13032,56 +12955,45 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // Pages are the one flat pipeline with a rank column: the page's rank in
       // order_key order threads into "order" so D1 carries the same dense rank
       // the editor shows. The published menu order is navigation_json, not this.
-      pushUpdate: (m, index, targetId) => {
-        const slugKey = renderedKey(m.get("slug"));
-        const slug = slugKey === ""
-          ? { sql: `slug = ${UNPARKED_BLANK_SLUG_SQL}`, binds: [slugKey] as unknown[] }
-          : this.uniqueKeySet("project_pages", "slug", slugKey, true);
-        statements.push(
-          this.env.DB
-            .prepare(
-              // The slug column is written only when the document states a
-              // key, and then through `uniqueKeySet`.
-              // `project_pages(project_id, slug)` is UNIQUE (migration 0021)
-              // and this UPDATE rides in the atomic D1 batch, so two pages
-              // writing one slug would discard EVERY entity's writes in the
-              // snapshot and every retry would re-issue the same pair.
-              // Two pages CAN state one slug: `renderedKey` answers `""` both
-              // for a page nobody has keyed and for a value nothing can
-              // render, and `deduplicateYArray` skips the empty key by design,
-              // so neither claimant is collapsed before the batch is built.
-              //
-              // Declining to write is not choosing between them. The empty
-              // string is not a key: it addresses no page in a built site, and
-              // a row that keeps the slug D1 already holds keeps a key the DO
-              // itself last wrote. Every real rename still lands, because a
-              // real slug is non-empty.
-              // COALESCE on the two prose columns, so a value the snapshot
-              // cannot read leaves D1's standing. The slug's own rule is a
-              // different one — an empty key, not an unreadable value — and
-              // keeps its own semantics.
-              //
-              // `frontmatter` takes COALESCE too: a map holding no string is a
-              // page whose file was never read, which says nothing about the
-              // file, so it never clears a block D1 holds.
-              `UPDATE project_pages SET title = COALESCE(?, title), ${slug.sql}, ` +
-              "body = COALESCE(?, body), " +
-              "frontmatter = COALESCE(?, frontmatter), " +
-              '"order" = ?, order_key = ?, last_edited_by = COALESCE(?, last_edited_by), ' +
-              "updated_at = COALESCE(?, updated_at) WHERE id = ?",
-            )
-            .bind(
-              proseUpdateBind("pages", m, "title"),
-              ...slug.binds,
-              proseUpdateBind("pages", m, "body"),
-              pageFrontmatterBind(m),
-              index, // dense rank in order_key order
-              orderKeyBind(m),
-              pageEdits.get(String(targetId))?.by ?? null,
-              pageEdits.get(String(targetId))?.at ?? null,
-              targetId,
-            ),
-        );
+      update: (m, index, targetId) => {
+        const key = renderedKey(m.get("slug"));
+        return [
+          // COALESCE on the two prose columns, so a value the snapshot
+          // cannot read leaves D1's standing.
+          writesUnlessNull("title", proseUpdateBind("pages", m, "title")),
+          // The slug column is written only when the document states a
+          // key, and then through `uniqueKeySet`.
+          // `project_pages(project_id, slug)` is UNIQUE (migration 0021)
+          // and this UPDATE rides in the atomic D1 batch, so two pages
+          // writing one slug would discard EVERY entity's writes in the
+          // snapshot and every retry would re-issue the same pair.
+          // Two pages CAN state one slug: `renderedKey` answers `""` both
+          // for a page nobody has keyed and for a value nothing can
+          // render, and `deduplicateYArray` skips the empty key by design,
+          // so neither claimant is collapsed before the batch is built.
+          //
+          // Declining to write is not choosing between them. The empty
+          // string is not a key: it addresses no page in a built site, and
+          // a row that keeps the slug D1 already holds keeps a key the DO
+          // itself last wrote. Every real rename still lands, because a
+          // real slug is non-empty.
+          key === ""
+            ? {
+                column: "slug",
+                sql: `slug = ${UNPARKED_BLANK_SLUG_SQL}`,
+                value: key,
+                leaves: (stored: unknown) => typeof stored === "string" && !isParkingKey(stored),
+              }
+            : this.uniqueKeySet("project_pages", "slug", key, true),
+          writesUnlessNull("body", proseUpdateBind("pages", m, "body")),
+          // `frontmatter` takes COALESCE too: a map holding no string is a
+          // page whose file was never read, which says nothing about the
+          // file, so it never clears a block D1 holds.
+          writesUnlessNull("frontmatter", pageFrontmatterBind(m)),
+          writes("order", index), // dense rank in order_key order
+          writes("order_key", orderKeyBind(m)),
+          ...this.authorship(pageEdits, targetId),
+        ];
       },
       // frontmatter_source is D1-only and never in the UPDATE, so a rename
       // keeps it; a stale-id re-INSERT carries the surviving row's value.
@@ -13327,13 +13239,14 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * separately: a window in which somebody edited without typing carries a null
    * write stamp, which must leave the stored one alone rather than clear it.
    */
-  private snapshotEditingTime(statements: D1PreparedStatement[]): TimeCredit[] {
+  private snapshotEditingTime(statements: D1PreparedStatement[], saved: SavedRows): TimeCredit[] {
     if (this.projectId === null) return [];
     const written: TimeCredit[] = [];
     for (const credit of peekTimeCredits(this.timeLedger)) {
       if (credit.editingSeconds === 0 && credit.writingSeconds === 0 && credit.lastChangeAt === null) {
         continue;
       }
+      if (timeCreditStands(credit, saved.editingTime.get(credit.userId))) continue;
       written.push(credit);
       statements.push(
         this.env.DB
@@ -13387,7 +13300,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * bound — but which would otherwise make both comparisons NULL and keep the
    * NULL forever.
    */
-  private snapshotEntityContributors(statements: D1PreparedStatement[]): WordCredit[] {
+  private snapshotEntityContributors(statements: D1PreparedStatement[], saved: SavedRows): WordCredit[] {
     if (this.editsByPath.size === 0 || this.projectId === null) return [];
     const idsByKind = this.entityIdsByKind();
     const written: WordCredit[] = [];
@@ -13421,6 +13334,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         const entityId = ids.get(pathId);
         if (entityId === undefined) continue;
         for (const [userId, contribution] of byUser) {
+          const words = wordsFor(pathId, userId);
+          if (contributionStands(
+            { first: contribution.first, last: contribution.last, words },
+            saved.contributors.get(contributorKey(kind, entityId, userId)),
+          )) continue;
           statements.push(
             this.env.DB
               .prepare(
@@ -13460,7 +13378,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
                 userId,
                 contribution.first,
                 contribution.last,
-                wordsFor(pathId, userId),
+                words,
               ),
           );
         }
@@ -13471,13 +13389,19 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
 
   /**
    * Section 9: project_members contribution UPDATEs + activity_log INSERTs +
-   * retention prune. Returns the activity keys to commit to `activityEmitted`
-   * only AFTER the batch succeeds (the caller owns that deferral).
+   * retention prune. Returns the activity keys to commit to `activityEmitted`,
+   * and the sessions to take out of `newSessions`, only AFTER the batch
+   * succeeds (the caller owns that deferral).
+   *
+   * A member whose row was not in this pass's read is left for the next one,
+   * their session with them: a contribution is built on the stored one, and
+   * there is none here to build on.
    */
-  private async snapshotContributions(
+  private snapshotContributions(
     statements: D1PreparedStatement[],
     now: string,
-  ): Promise<Array<{ actorUserId: number; entityKey: string }>> {
+    saved: SavedRows,
+  ): { newlyEmittedKeys: Array<{ actorUserId: number; entityKey: string }>; sessions: number[] } {
     // 9. Snapshot contribution data to project_members.
     // fields_edited is sourced from userFieldSets.get(userId).size (unique-field
     // Set semantics). The Set is NOT cleared after snapshot — it keeps accumulating
@@ -13488,6 +13412,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // updated only AFTER the batch succeeds. Declared here so they remain in
     // scope at the commit point after the try/catch.
     const newlyEmittedKeys: Array<{ actorUserId: number; entityKey: string }> = [];
+    const sessions: number[] = [];
     if (this.projectId) {
       const allUserIds = new Set<number>([...this.userFieldSets.keys(), ...this.newSessions]);
       // Include all users with field edits or new sessions
@@ -13496,23 +13421,12 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       );
 
       if (activeUserIds.length > 0) {
-        // Batch all contribution reads into a single query
-        const placeholders = activeUserIds.map(() => "?").join(", ");
-        const existingRows = await this.env.DB
-          .prepare(
-            `SELECT user_id, contributions FROM project_members WHERE project_id = ? AND user_id IN (${placeholders})`,
-          )
-          .bind(this.projectId, ...activeUserIds)
-          .all<{ user_id: number; contributions: string | null }>();
-
-        const existingMap = new Map(
-          existingRows.results.map((r) => [r.user_id, r.contributions]),
-        );
-
         for (const userId of activeUserIds) {
           const fieldSet = this.userFieldSets.get(userId);
           const isNewSession = this.newSessions.has(userId);
-          const raw = existingMap.get(userId) ?? null;
+          const raw = saved.contributions.get(userId);
+          if (raw === undefined) continue;
+          if (isNewSession) sessions.push(userId);
           const prev = raw ? JSON.parse(raw) : {};
           // `now` is the snapshot's clock and is deliberately NOT used for
           // `last_active`: every member of a project snapshots together, so it
@@ -13522,10 +13436,12 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
           const updated = buildContributionUpdate(
             prev, fieldSet, isNewSession, this.lastEditAt.get(userId),
           );
+          const next = JSON.stringify(updated);
+          if (next === raw) continue;
           statements.push(
             this.env.DB
               .prepare("UPDATE project_members SET contributions = ? WHERE project_id = ? AND user_id = ?")
-              .bind(JSON.stringify(updated), this.projectId, userId),
+              .bind(next, this.projectId, userId),
           );
         }
 
@@ -13543,10 +13459,10 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         newlyEmittedKeys.push(...built.newlyEmittedKeys);
       }
       // userFieldSets Sets are NOT cleared — they keep accumulating.
-      // NOTE: newSessions.clear() and activityEmitted updates are deferred;
-      // they happen after the batch succeeds (below).
+      // NOTE: the newSessions and activityEmitted updates are deferred;
+      // they happen after the batch succeeds (in `doSnapshot`).
     }
-    return newlyEmittedKeys;
+    return { newlyEmittedKeys, sessions };
   }
 
   /**
@@ -13710,16 +13626,15 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // it a peer's stale value resurrects the problem via Yjs LWW.
     let didBackfill = false;
 
-    // D1's id + human key for each top-level table, read once and used twice:
-    // the dedupe keeper below needs to know which row owns a colliding key, and
-    // the entity pipelines need the same rows for their orphan set and their
-    // adopt-or-reinsert branch. Reading here rather than inside each pipeline
-    // keeps the count at one SELECT per table, unchanged.
-    const d1Stories = await this.fetchEntityKeys("stories", "story_id");
-    const d1Objects = await this.fetchEntityKeys("objects", "object_id");
-    const d1Glossary = await this.fetchEntityKeys("glossary_terms", "term_id");
-    const d1Pages = await this.fetchEntityKeys("project_pages", "slug");
-    const parentCourse = await this.readParentProjectId();
+    // Everything this pass compares against, read once: the dedupe keeper
+    // below needs to know which row owns a colliding key, the pipelines need
+    // the rows for their orphan set, their adopt-or-reinsert branch and to
+    // tell which UPDATEs D1 already holds, and the blob write needs the tags.
+    // An edit arriving while the read is out is in the document the walk
+    // reads, and one arriving after the walk differs from D1 at the next pass.
+    const saved = await readSavedRows(
+      this.env.DB, this.projectId, CONFIG_COLUMNS.map((c) => c.column), this.editsByPath.size > 0,
+    );
 
     // Every root resolves a key collision the same way: the exact-`_id`
     // duplicate — one persisted row claimed twice — collapses, and every other
@@ -13728,16 +13643,16 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // collision by last-write-wins, and a peer's stale copy of a removed map
     // leaves it editing an entity no later snapshot will read — so each result
     // feeds the broadcast flag.
-    if (this.deduplicateYArray("stories", "story_id", d1Stories.keyToId)) {
+    if (this.deduplicateYArray("stories", "story_id", saved.stories.keyToId)) {
       didBackfill = true;
     }
-    if (this.settleObjectsArray(d1Objects.keyToId)) {
+    if (this.settleObjectsArray(saved.objects.keyToId)) {
       didBackfill = true;
     }
-    if (this.deduplicateYArray("glossary", "term_id", d1Glossary.keyToId, isHeldTermId)) {
+    if (this.deduplicateYArray("glossary", "term_id", saved.glossary.keyToId, isHeldTermId)) {
       didBackfill = true;
     }
-    if (this.deduplicateYArray("pages", "slug", d1Pages.keyToId)) {
+    if (this.deduplicateYArray("pages", "slug", saved.pages.keyToId)) {
       didBackfill = true;
     }
     if (this.deduplicateNestedStepArrays()) {
@@ -13746,7 +13661,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // After the dedupe, so every map that survives it is checked. The flag
     // outlives a failed attempt: the retry finds the markers already gone and
     // would otherwise never tell the peers that still show them.
-    this.dropStrandedCourseMarkers(parentCourse);
+    this.dropStrandedCourseMarkers(markerCourse(saved.base?.parent_project_id ?? null));
     // Before any object is read, for an object the arrival fold (see
     // `attachDocHandlers`) has not reached: one with no map, or a blob not yet
     // folded. A blob already folded matches its base and is not folded again.
@@ -13766,30 +13681,30 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // 5-8. Otherwise a cold-start restore from the blob would see _id: null
     // items that have already been INSERTed to D1 and would re-INSERT them.
 
-    await this.snapshotConfig(statements, now);
+    this.snapshotConfig(statements, now, saved);
 
-    if (await this.snapshotStories(statements, now, d1Stories)) didBackfill = true;
+    if (await this.snapshotStories(statements, now, saved)) didBackfill = true;
 
-    if (await this.snapshotObjects(statements, now, d1Objects)) didBackfill = true;
+    if (await this.snapshotObjects(statements, now, saved.objects)) didBackfill = true;
 
-    if (await this.snapshotGlossary(statements, now, d1Glossary)) didBackfill = true;
+    if (await this.snapshotGlossary(statements, now, saved.glossary)) didBackfill = true;
 
-    if (await this.snapshotPages(statements, now, d1Pages)) didBackfill = true;
+    if (await this.snapshotPages(statements, now, saved.pages)) didBackfill = true;
 
     // AFTER 5-8, and that ordering is load-bearing: a contributor is held
     // against whichever id the field path carried, so a row created this window
     // is keyed by its `_temp_id` until one of those INSERTs backfills a real
     // `_id` onto its Y.Map. Run earlier, every entity somebody created and
     // immediately wrote into would find no id and be dropped.
-    const wordsWritten = this.snapshotEntityContributors(statements);
-    const timeWritten = this.snapshotEditingTime(statements);
+    const wordsWritten = this.snapshotEntityContributors(statements, saved);
+    const timeWritten = this.snapshotEditingTime(statements, saved);
     // Captured beside the peeks and before every await below. A settlement
     // subtracts what D1 accepted from the entries the peeks read; an abandonment
     // in the meantime clears those entries and the repairs reseed them, and
     // subtracting an older figure from a reseeded entry would leave it negative.
     const peekedEpoch = this.settleEpoch;
 
-    const newlyEmittedKeys = await this.snapshotContributions(statements, now);
+    const { newlyEmittedKeys, sessions } = this.snapshotContributions(statements, now, saved);
 
     // Encode the full Y.Doc state as a binary blob AFTER all backfills so the
     // restored state on cold start matches the D1 rows inserted above.
@@ -13808,8 +13723,6 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // persistence a document with an unwritten record must not reach.
     this.refusePastHalt();
 
-    const blob = Y.encodeStateAsUpdate(this.ydoc);
-    this.warnOnBlobSize(blob.length);
     const encodedSeq = this.docSeq;
     if (!isBaseSeq(encodedSeq)) {
       throw this.ownExactBaseLine(new ExactBaseError(this.projectId, "bad_revision"));
@@ -13817,22 +13730,32 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // Captured beside the encoding, so the record names the sequence these
     // bytes hold rather than the one the pass started from.
     this.snapshotEncodedSeq = encodedSeq;
-    await this.writeFencedBase(blob, generation, encodedSeq, held, now);
+    if (holdsDocument(saved.base, generation, encodedSeq, held)) {
+      this.snapshotBlob = { outcome: "current", seq: encodedSeq };
+      await this.settleExactBase(generation, encodedSeq);
+    } else {
+      const blob = Y.encodeStateAsUpdate(this.ydoc);
+      this.warnOnBlobSize(blob.length);
+      await this.writeFencedBase(blob, generation, encodedSeq, held, now);
+    }
     // The default stands before the branch: a pass with nothing to run has
     // nothing attempted, and a batch that runs settles its own outcome.
     this.snapshotBatch = { outcome: "not_attempted", reason: "no_statements" };
     if (statements.length > 0) {
-      await this.runFencedBatch(statements, held + 1, generation, encodedSeq);
+      await this.runFencedBatch(statements, this.docWrite!, generation, encodedSeq);
     }
 
     // Commit deferred in-memory mutations — only reached when the batch
-    // succeeded (the catch above rethrows, so any code here is success-only).
+    // succeeded (`runFencedBatch` rethrows, so any code here is success-only),
+    // or when there was none, every value it would have carried being in D1.
+    // What is still owed has said so: a refused INSERT armed another pass, and
+    // a session with no member row to take it is not in `sessions`.
     // Mutating these before the batch would permanently mark entities as
     // emitted and clear session counts even when the DB writes failed.
     for (const { actorUserId, entityKey } of newlyEmittedKeys) {
       this.activityEmitted.get(actorUserId)?.add(entityKey);
     }
-    this.newSessions.clear();
+    for (const userId of sessions) this.newSessions.delete(userId);
     this.clearAdoptionMarks();
     // Settled here rather than when the statements were built, and subtracted
     // rather than reset: a refused batch must leave the work still owed, and

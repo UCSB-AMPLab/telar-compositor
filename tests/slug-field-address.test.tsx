@@ -8,7 +8,7 @@
  * accepted one first warns that links to the old address stop working and
  * changes nothing until the author confirms.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -138,7 +138,7 @@ describe("the Pages route", () => {
   const route = readFileSync(join(__dirname, "../app/routes/_app.pages.tsx"), "utf8");
 
   it("gates the address on editing a page, as the title and body are, not on deleting it", () => {
-    expect(route).toMatch(/<SlugField[^>]*canChange=\{useYjs\}/s);
+    expect(route).toMatch(/<SlugField[^>]*canChange=\{useYjs && !awaitingDocument\}/s);
     expect(route).not.toMatch(/<SlugField[^>]*canDeletePage/s);
   });
 

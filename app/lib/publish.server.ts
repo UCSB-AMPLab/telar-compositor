@@ -19,9 +19,10 @@
  *
  * Called by the Publish route — no UI logic lives here.
  *
- * @version v1.5.7-beta
+ * @version v1.5.8-beta
  */
 
+import { withCommittedRemovals, type CommittedObjectIds } from "~/lib/committed-object-ids.server";
 import { glossarySheetOrder } from "~/lib/glossary-order.server";
 import { isParkingKey } from "~/lib/parking-key";
 import { opensKeptTerm, sharedGlossaryAddresses } from "~/lib/glossary-addresses";
@@ -43,7 +44,8 @@ import {
   parseExtraColumns,
   reservedColumnsIn,
 } from "~/lib/extra-columns.server";
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, getTableColumns, max } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { objectsSheetOrder } from "~/lib/objects.server";
 import { getDb } from "~/lib/db.server";
 import { getFileAtRef, getFileContent, getSubtreeOids, listDirectoryEntries, listSubtreeEntries } from "~/lib/github.server";
@@ -201,7 +203,7 @@ export const ENTITY_HASHES_VERSION = 4;
  * fallback in commit 19d6ed0; under-reporting hides real edits, which is
  * the worse failure mode).
  */
-export interface EntityHashes {
+export interface EntityHashes extends CommittedObjectIds {
   /**
    * Hash format version. See ENTITY_HASHES_VERSION above for semantics.
    * A stored snapshot whose `version` differs from the current constant
@@ -244,7 +246,7 @@ export interface EntityHashes {
   objectOrder: string;
 }
 
-export interface PublishSnapshot {
+export interface PublishSnapshot extends CommittedObjectIds {
   /** Non-draft story_ids published in the last commit */
   story_ids: string[];
   /**
@@ -2248,7 +2250,10 @@ function firstPublishEntities(
   const hashes = currentState.entityHashes;
   return {
     stories: since(currentState.stories, (s) => s.story_id, (story_id) => ({ story_id, title: null }), hashes.stories, baseline.stories),
-    objects: since(currentState.objects, (o) => o.object_id, (object_id) => ({ object_id, title: null }), hashes.objects, baseline.objects),
+    objects: withCommittedRemovals(
+      since(currentState.objects, (o) => o.object_id, (object_id) => ({ object_id, title: null }), hashes.objects, baseline.objects),
+      currentState.objects, baseline, (object_id) => ({ object_id, title: null }),
+    ),
     pages: since(currentState.pages, (p) => p.slug, (slug) => ({ slug, title: null }), hashes.pages, baseline.pages),
     glossary: since(currentState.glossary, (g) => g.term_id, (term_id) => ({ term_id, title: null }), hashes.glossary, baseline.glossary),
   };
@@ -2305,7 +2310,7 @@ export function computeChangeSummary(
     backCompat,
   });
 
-  const objectsDiff = diffEntities({
+  const objectsDiff = withCommittedRemovals(diffEntities({
     current: currentState.objects,
     idOf: (o) => o.object_id,
     toDeleted: (id) => ({ object_id: id, title: null }),
@@ -2313,7 +2318,7 @@ export function computeChangeSummary(
     snapshotHashes: snapshotEntityHashes?.objects ?? {},
     legacyIds: snapshot.object_ids,
     backCompat,
-  });
+  }), currentState.objects, snapshot, (object_id) => ({ object_id, title: null }));
 
   const pagesDiff = diffEntities({
     current: currentState.pages,
@@ -4022,19 +4027,22 @@ export async function recordImportBaseline(db: ReturnType<typeof getDb>, project
   }
 }
 
-export async function buildEntityHashes(
+/** True for a read still to be sent, false for a row set the caller already holds. */
+function isPendingRead(read: unknown): boolean {
+  return !Array.isArray(read);
+}
+
+/**
+ * The reads every entity hash starts from: a row set the caller captured and
+ * handed down, or a read of its own, returned unawaited so a caller can send
+ * it with its other reads.
+ */
+function entityHashSources(
   db: ReturnType<typeof getDb>,
   projectId: number,
-  captured: CapturedPublishRows = {},
-): Promise<EntityHashes> {
-  const [
-    storyRows,
-    objectRows,
-    pageRows,
-    glossaryRows,
-    configRows,
-    landingRows,
-  ] = await Promise.all([
+  captured: CapturedPublishRows,
+) {
+  return [
     db.select().from(stories).where(eq(stories.project_id, projectId)),
     db.select().from(objects).where(eq(objects.project_id, projectId)).orderBy(objectsSheetOrder()),
     pagesFor(db, projectId, captured.pages),
@@ -4051,8 +4059,74 @@ export async function buildEntityHashes(
       .where(eq(glossary_terms.project_id, projectId)),
     configRowsFor(db, projectId, captured.config),
     landingRowsFor(db, projectId, captured.landing),
-  ]);
+  ] as const;
+}
 
+/**
+ * The reads `buildEntityHashes` makes for a project, and the function that
+ * hashes their answers, so a caller can send them in a batch of its own. The
+ * answers come back in the order of `reads`. The steps and layers are read for
+ * the whole project through their parents and grouped here.
+ */
+export function entityHashReads(
+  db: ReturnType<typeof getDb>,
+  projectId: number,
+  captured: CapturedPublishRows = {},
+) {
+  const sources = [
+    ...entityHashSources(db, projectId, captured),
+    db
+      .select(getTableColumns(steps))
+      .from(steps)
+      .innerJoin(stories, eq(steps.story_id, stories.id))
+      .where(eq(stories.project_id, projectId)),
+    db
+      .select(getTableColumns(layers))
+      .from(layers)
+      .innerJoin(steps, eq(layers.step_id, steps.id))
+      .innerJoin(stories, eq(steps.story_id, stories.id))
+      .where(eq(stories.project_id, projectId)),
+  ] as const;
+
+  const reads = sources.filter(isPendingRead) as unknown as BatchItem<"sqlite">[];
+  const finish = (answers: readonly unknown[]): EntityHashes => {
+    let next = 0;
+    const rows = sources.map((source) => (isPendingRead(source) ? answers[next++] : source));
+    return hashEntities(rows as unknown as Parameters<typeof hashEntities>[0]);
+  };
+  return { reads, finish };
+}
+
+export async function buildEntityHashes(
+  db: ReturnType<typeof getDb>,
+  projectId: number,
+  captured: CapturedPublishRows = {},
+): Promise<EntityHashes> {
+  const rows = await Promise.all(entityHashSources(db, projectId, captured));
+  const stepRows: Array<typeof steps.$inferSelect> = [];
+  const layerRows: Array<typeof layers.$inferSelect> = [];
+  for (const story of rows[0].filter((s) => !s.draft)) {
+    const ofStory = await db.select().from(steps).where(eq(steps.story_id, story.id));
+    stepRows.push(...ofStory);
+    for (const step of [...ofStory].sort((a, b) => a.step_number - b.step_number)) {
+      layerRows.push(...(await db.select().from(layers).where(eq(layers.step_id, step.id))));
+    }
+  }
+  return hashEntities([...rows, stepRows, layerRows] as unknown as Parameters<typeof hashEntities>[0]);
+}
+
+function hashEntities(
+  [storyRows, objectRows, pageRows, glossaryRows, configRows, landingRows, stepRows, layerRows]: [
+    Array<typeof stories.$inferSelect>,
+    Array<typeof objects.$inferSelect>,
+    PublishPageRow[],
+    Array<Pick<typeof glossary_terms.$inferSelect, "term_id" | "title" | "definition" | "related_terms" | "kind" | "extra_columns">>,
+    Array<typeof project_config.$inferSelect>,
+    Array<typeof project_landing.$inferSelect>,
+    Array<typeof steps.$inferSelect>,
+    Array<typeof layers.$inferSelect>,
+  ],
+): EntityHashes {
   const config = configRows[0] ?? null;
   const landing = landingRows[0] ?? null;
 
@@ -4096,22 +4170,16 @@ export async function buildEntityHashes(
   // {story_id}.csv file is still written by buildPublishFileSet below.
   const storyHashes: Record<string, string> = {};
   const nonDraftStories = storyRows.filter((s) => !s.draft);
+  const stepsByStory = groupBy(stepRows, (step) => step.story_id);
+  const layersByStep = groupBy(layerRows, (layer) => layer.step_id);
   for (const story of nonDraftStories) {
-    const stepRows = await db
-      .select()
-      .from(steps)
-      .where(eq(steps.story_id, story.id));
-    const sortedSteps = [...stepRows].sort(
+    const sortedSteps = [...(stepsByStory.get(story.id) ?? [])].sort(
       (a, b) => a.step_number - b.step_number,
     );
 
     const stepsForHash: Array<Record<string, unknown>> = [];
     for (const step of sortedSteps) {
-      const layerRows = await db
-        .select()
-        .from(layers)
-        .where(eq(layers.step_id, step.id));
-      const sortedLayers = [...layerRows].sort(
+      const sortedLayers = [...(layersByStep.get(step.id) ?? [])].sort(
         (a, b) => a.layer_number - b.layer_number,
       );
       const stepHash: Record<string, unknown> = {
@@ -4205,6 +4273,16 @@ export async function buildEntityHashes(
     settings: settingsHash,
     objectOrder: objectOrderHash(objectRows),
   };
+}
+
+function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const group = groups.get(key(item));
+    if (group) group.push(item);
+    else groups.set(key(item), [item]);
+  }
+  return groups;
 }
 
 /**

@@ -19,12 +19,13 @@
  * it and passes what it returns straight to its children, so a test that mounts
  * the hook over a Y.Doc exercises the code the editor runs.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useCallback, useEffect, useState } from "react";
 import * as Y from "yjs";
 import { orderedMaps } from "~/lib/field-order";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import {
   choosePageInStep,
   includedSteps,
@@ -160,6 +161,9 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
     activeStepIndex, isStepZero, selectionKey, sourceKeyForObject, onSelectStep,
     submitCapture, submitChangeObject, submitSetPage,
   } = ctx;
+  // While the document is awaited, a write to D1 would be put back by the next
+  // save, so a dialog that was open before it was replaced writes nothing.
+  const awaitingDocument = useAwaitingDocument();
 
   const [captureUndo, setCaptureUndo] = useState<CaptureBaseline | null>(null);
   const [pendingNewStep, setPendingNewStep] = useState<{ tempId: string } | null>(null);
@@ -336,7 +340,7 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
    */
   const handleCapturePosition = useCallback(
     (pos: CapturedPosition, binding: WriteBinding) => {
-      if (binding.selectionKey !== selectionKey) return;
+      if (awaitingDocument || binding.selectionKey !== selectionKey) return;
       // Y.Doc is the source of truth for step state in collaborative mode;
       // snapshotToD1 reconciles. The D1-only fetcher would be clobbered.
       if (useYjs && ydoc && stepsArray) {
@@ -345,7 +349,7 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
       }
       captureThroughAction(pos, binding);
     },
-    [selectionKey, useYjs, ydoc, stepsArray, captureInDoc, captureThroughAction]
+    [awaitingDocument, selectionKey, useYjs, ydoc, stepsArray, captureInDoc, captureThroughAction]
   );
 
   /**
@@ -399,7 +403,7 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
   const changeObjectInActive = useCallback(
     (objectId: string) => {
       const targetStep = isStepZero ? (sidebarSteps[0] ?? null) : activeStep;
-      if (!targetStep) return;
+      if (awaitingDocument || !targetStep) return;
       const stepYMap = targetStep._yMap;
       if (useYjs && ydoc && stepYMap) {
         ydoc.transact(() => { stepYMap.set("object_id", objectId); });
@@ -412,7 +416,7 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
       }
       setCaptureUndo(null);
     },
-    [isStepZero, sidebarSteps, activeStep, useYjs, ydoc, submitChangeObject]
+    [awaitingDocument, isStepZero, sidebarSteps, activeStep, useYjs, ydoc, submitChangeObject]
   );
 
   const handleChangeObject = useCallback(
@@ -467,14 +471,14 @@ export function useStepPageWrites(ctx: StepPageWritesContext): StepPageWritesApi
    */
   const handleChoosePage = useCallback(
     (page: number, session: PageChooserSession) => {
-      if (session.selectionKey !== selectionKey) return;
+      if (awaitingDocument || session.selectionKey !== selectionKey) return;
       if (useYjs && ydoc && stepsArray) {
         choosePageInDoc(ydoc, stepsArray, page, session);
         return;
       }
       choosePageThroughAction(page, session);
     },
-    [selectionKey, useYjs, ydoc, stepsArray, choosePageInDoc, choosePageThroughAction]
+    [awaitingDocument, selectionKey, useYjs, ydoc, stepsArray, choosePageInDoc, choosePageThroughAction]
   );
 
   return {

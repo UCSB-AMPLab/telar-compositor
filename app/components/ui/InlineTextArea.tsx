@@ -21,7 +21,7 @@
  * `onDone`, `autoFocus` and `binding` work as on InlineTextField. With
  * `grow` the textarea is as tall as its text, never shorter than `rows`.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -31,6 +31,7 @@ import { useCollaborativeText, type CollaborativeText } from "~/hooks/use-collab
 import { useSettleShownValue } from "~/hooks/use-settle-shown-value";
 import { doneOnEscape, isCompositionKey, type DoneReason } from "~/components/ui/InlineTextField";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { addsRemovedContent, renderAnswer, type GlossaryContext } from "~/lib/answer-preview";
 import { ANSWER_BUDGET, BREAK_LINES, LINE_CHARS, MAX_PARAGRAPHS, SMALL_TYPE_LINES, withinBudget } from "~/lib/answer-budget";
 
@@ -289,6 +290,7 @@ export function InlineTextArea({
   const text = binding ?? own;
   const { value, handleChange, currentValue } = text;
   const { isPublishing, remoteCollaborators, provider, lastEditorByField } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
   const [isHovered, setIsHovered] = useState(false);
   // How many changes this field has refused since it last took one. A COUNT
   // rather than a flag, because two refusals in a row have to be two renders:
@@ -446,6 +448,7 @@ export function InlineTextArea({
         placeholder={placeholder}
         rows={rows}
         disabled={isPublishing}
+        readOnly={awaitingDocument}
         aria-disabled={isPublishing || undefined}
         className={`w-full bg-transparent resize-none transition-colors ${grow ? "overflow-hidden" : ""} ${borderClass} ${isPublishing ? "text-fg-disabled cursor-not-allowed" : ""} ${inputClassName} ${className}`}
         style={

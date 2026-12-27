@@ -12,7 +12,7 @@
  * This renders the real page on React Router's routes stub, with the row
  * wrapped to record the props the page hands it.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import React from "react";
@@ -64,7 +64,7 @@ vi.mock("~/lib/sync.server", () => ({
 vi.mock("~/lib/sync-failure.server", () => ({ syncFailure: vi.fn() }));
 vi.mock("~/lib/pending-object-ops.server", () => ({}));
 vi.mock("~/lib/config-repair.server", () => ({ repairSiteConfig: vi.fn() }));
-vi.mock("~/lib/objects.server", () => ({ getObjectStepCounts: vi.fn() }));
+vi.mock("~/lib/objects.server", () => ({}));
 vi.mock("~/lib/iiif.server", () => ({ fetchAndParseManifest: vi.fn() }));
 vi.mock("~/lib/upgrade-gate.server", () => ({ readRepoWriteRefusal: vi.fn(), readUploadRefusal: vi.fn() }));
 vi.mock("~/lib/commit.server", () => ({ StaleHeadError: class extends Error {} }));

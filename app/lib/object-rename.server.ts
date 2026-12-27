@@ -54,7 +54,7 @@
  *
  * Answers are codes and params; the page words them.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { and, eq } from "drizzle-orm";
@@ -80,6 +80,7 @@ import { objectsSheetOrder } from "~/lib/objects.server";
 import { configSiteBase, siteObjectId } from "~/lib/object-id";
 import { OBJECTS_CANONICAL_SCOPE, parseTelarCsv } from "~/lib/import.server";
 import { bumpObjectsReadFrom, bumpProjectHeadFrom } from "~/lib/github-status.server";
+import { replaceCommittedObjectId } from "~/lib/committed-object-ids.server";
 import { repairSiteConfig } from "~/lib/config-repair.server";
 import { commitTreeOnHead } from "~/lib/git-tree-commit.server";
 import { clearTileCacheEntries, listTileCacheEntries } from "~/lib/tile-cache.server";
@@ -546,6 +547,7 @@ async function renameThroughCommit(
   await writeAfterRenameLanded(() => markPendingObjectOpCommitted(run.db, opId, commitSha));
   const renamed = await applyRecordedRename(run, opId, target);
   await recordRenameCommit(run, at.head, commitSha);
+  await writeAfterRenameLanded(() => replaceCommittedObjectId(run.db, run.projectId, ctx.oldId, ctx.newId));
   if (sheetsOff) await repairSiteConfig(run.db, run.env as never, run.projectId, { google_sheets_enabled: false });
   return { done: true, pending: !renamed, repository: at };
 }

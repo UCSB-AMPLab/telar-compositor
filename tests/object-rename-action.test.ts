@@ -26,7 +26,7 @@
  * and the dispatch. The collaboration object is a stand-in whose ingest
  * renames the row and its steps, which is what the real arm's flush does.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -474,7 +474,20 @@ describe("an object that is gone", () => {
   });
 });
 
+/** The ids recorded beside the last publish as those the sheet holds. */
+function sheetIds(): unknown {
+  const row = memory.raw.prepare("SELECT publish_snapshot s FROM projects WHERE id = ?").get(PROJECT_ID) as { s: string };
+  return (JSON.parse(row.s) as { committed_object_ids?: unknown }).committed_object_ids;
+}
+
 describe("head bookkeeping", () => {
+  it("puts the new id in the recorded sheet ids", async () => {
+    memory.raw.prepare("UPDATE projects SET publish_snapshot = ? WHERE id = ?")
+      .run(JSON.stringify({ committed_object_ids: [OLD_ID, "otro"] }), PROJECT_ID);
+    await renameObject();
+    expect(sheetIds()).toEqual([NEW_ID, "otro"]);
+  });
+
   it("advances the head and objects_read_sha when both stood at the parent", async () => {
     await renameObject();
     expect(heads()).toEqual({ head_sha: COMMITTED, objects_read_sha: COMMITTED });

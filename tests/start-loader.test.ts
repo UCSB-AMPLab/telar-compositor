@@ -16,7 +16,7 @@
  *     /dashboard — no redirect loop).
  *   - The populated/empty state flag (empty = no objects, stories, pages).
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -34,8 +34,14 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("~/lib/membership.server", () => ({
-  resolveActiveProject: mocks.resolveActiveProjectMock,
-  getUserProjectsWithStats: mocks.getUserProjectsWithStatsMock,
+  // The active site and the project list the loaders share. The ribbon's own
+  // reads are stood in for: `finish` answers what the test queued as the list.
+  getUserProjects: vi.fn(async () => []),
+  activeProjectOf: (...args: unknown[]) => mocks.resolveActiveProjectMock(...args),
+  projectStatsReads: (db: unknown, userId: number, base: unknown) => ({
+    reads: [],
+    finish: () => mocks.getUserProjectsWithStatsMock(db, userId, base),
+  }),
   // The real predicate: the mock stands in for the queries, not for the
   // rule about which rows list.
   listableProjects: (rows: Array<{ userRole: string; parent_project_id: number | null }>) =>
@@ -128,6 +134,7 @@ vi.mock("~/lib/db.server", () => {
   return {
     getDb: vi.fn(() => ({
       select: vi.fn((projection: unknown) => makeBuilder(projection)),
+      batch: vi.fn(async (queries: unknown[]) => Promise.all(queries)),
     })),
   };
 });
@@ -194,7 +201,7 @@ beforeEach(() => {
   dbState.queue = [];
   // Safe defaults for the new reads — individual tests override as needed.
   mocks.getRecentActivityMock.mockResolvedValue([]);
-  mocks.getUserProjectsWithStatsMock.mockResolvedValue([]);
+  mocks.getUserProjectsWithStatsMock.mockReturnValue([]);
   mocks.scanRepoOrphanStoryIdsMock.mockResolvedValue([]);
   mocks.decryptMock.mockResolvedValue("decrypted-token");
 });
@@ -517,7 +524,7 @@ describe("/start loader — activity + orphan gating + other projects", () => {
       { id: 1, github_repo_full_name: "alice/site", last_published_at: null, head_sha: "a", published_sha: "a", last_edited_at: "2024-06-02T00:00:00Z" },
       { id: 2, github_repo_full_name: "alice/other", last_published_at: "2024-05-01T00:00:00Z", head_sha: "b", published_sha: "c", last_edited_at: "2024-06-01T00:00:00Z" },
     ];
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue(projectsList);
+    mocks.getUserProjectsWithStatsMock.mockReturnValue(projectsList);
 
     const data = await callPlan04Loader(makeContext({ userId: 7 }));
 
@@ -541,7 +548,7 @@ describe("/start loader — activity + orphan gating + other projects", () => {
       last_published_at: "2024-05-01T00:00:00Z",
       last_edited_at: "2024-06-01T00:00:00Z",
     };
-    mocks.getUserProjectsWithStatsMock.mockResolvedValue([
+    mocks.getUserProjectsWithStatsMock.mockReturnValue([
       {
         ...ribbonFields,
         userRole: "convenor",

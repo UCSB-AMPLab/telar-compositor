@@ -11,7 +11,7 @@
  * page block a publish wrote whose move did not land
  * (`snapshotSettledOnLoad`).
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -79,27 +79,33 @@ function makeSummary(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const { computeChangeSummary, buildEntityHashes, findEntityMaxUpdatedAt } = vi.hoisted(() => ({
+const { computeChangeSummary, buildEntityHashes, entityHashReads, findEntityMaxUpdatedAt } = vi.hoisted(() => ({
   computeChangeSummary: vi.fn(),
+  entityHashReads: vi.fn(),
   buildEntityHashes: vi.fn(async () => ({ version: 4 })),
   findEntityMaxUpdatedAt: vi.fn(async () => null),
 }));
 vi.mock("~/lib/publish.server", () => ({
   computeChangeSummary, buildEntityHashes, findEntityMaxUpdatedAt, importBaselineOf: () => null,
+  entityHashReads,
   computeStoryDeletions: vi.fn(), runPrePublishValidation: vi.fn(),
   buildPublishFileSet: vi.fn(), buildConfigManagedFields: vi.fn(),
   buildPageContentHashes: vi.fn(), ENTITY_HASHES_VERSION: 4,
 }));
 
-vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: vi.fn(async () => ({
+vi.mock("~/lib/active-project.server", () => {
+  const resolved = {
     project: {
       id: 7, head_sha: "sha", published_sha: null, last_published_at: null,
       publish_snapshot: "{\"stale\":true}", github_repo_full_name: "owner/repo",
       github_pages_url: "https://owner.github.io/repo", installation_id: 1,
     },
-  })),
-}));
+  };
+  return {
+    resolveActiveProjectFromRequest: vi.fn(async () => resolved),
+    readLoaderSite: vi.fn(async () => ({ memberships: [], active: resolved, handoffSite: undefined })),
+  };
+});
 
 // Every read returns no rows, except the capture's read of the pages'
 // front matter, which returns one page never captured.
@@ -122,6 +128,7 @@ vi.mock("~/lib/db.server", () => ({
         : fields && "publish_snapshot" in fields ? [{ publish_snapshot: MOVED_SNAPSHOT }]
         : [],
       ),
+    batch: async (queries: unknown[]) => Promise.all(queries),
     update: () => ({ set: () => ({ where: async () => {} }) }),
   }),
 }));
@@ -167,7 +174,9 @@ beforeEach(() => {
   resetFetchers();
   rows.pages = [legacyPage];
   computeChangeSummary.mockReturnValue(makeSummary());
-  buildEntityHashes.mockResolvedValueOnce({ version: 4, before: true } as never);
+  // The page's own reads are stood in for: `finish` answers the hashes it read
+  // with the pages, and `buildEntityHashes` those read again after a capture.
+  entityHashReads.mockReturnValue({ reads: [], finish: () => ({ version: 4, before: true }) });
   buildEntityHashes.mockResolvedValue({ version: 4, after: true } as never);
   findEntityMaxUpdatedAt.mockResolvedValue(null);
   capturePagesOnLoad.mockImplementation(async (_e, _u, _p, _r, pages) => stored(pages as Array<typeof legacyPage>));
@@ -183,7 +192,8 @@ describe("publish loader — pages never captured", () => {
 
   it("compares hashes read after the capture with the snapshot the capture moved", async () => {
     const data = await runLoader();
-    expect(buildEntityHashes).toHaveBeenCalledTimes(2);
+    expect(entityHashReads).toHaveBeenCalledTimes(1);
+    expect(buildEntityHashes).toHaveBeenCalledTimes(1);
     const [state, snapshot] = computeChangeSummary.mock.calls[0] as [{ entityHashes: unknown }, unknown];
     expect(state.entityHashes).toEqual({ version: 4, after: true });
     expect(snapshot).toEqual({ moved: true });
@@ -193,7 +203,7 @@ describe("publish loader — pages never captured", () => {
   it("reads nothing again when the capture stored no page", async () => {
     capturePagesOnLoad.mockImplementation(async (_e, _u, _p, _r, pages) => pages);
     await runLoader();
-    expect(buildEntityHashes).toHaveBeenCalledTimes(1);
+    expect(buildEntityHashes).not.toHaveBeenCalled();
     const [state, snapshot] = computeChangeSummary.mock.calls[0] as [{ entityHashes: unknown }, unknown];
     expect(state.entityHashes).toEqual({ version: 4, before: true });
     expect(snapshot).toEqual({ stale: true });
@@ -203,7 +213,7 @@ describe("publish loader — pages never captured", () => {
     rows.pages = [{ ...legacyPage, frontmatter: ACERCA_BLOCK }];
     await runLoader();
     expect(capturePagesOnLoad).not.toHaveBeenCalled();
-    expect(buildEntityHashes).toHaveBeenCalledTimes(1);
+    expect(buildEntityHashes).not.toHaveBeenCalled();
   });
 });
 

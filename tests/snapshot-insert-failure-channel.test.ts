@@ -24,7 +24,7 @@
  *     `skipped` — "already there" — even when its `_id` was still null, so a
  *     second failed INSERT had no receipt to be reported through.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -46,6 +46,7 @@ import { signInternalMarker } from "../workers/auth";
 import { markLoaded } from "./helpers/claimed-document";
 import { plantHalt } from "./helpers/halted-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 const TEST_SECRET = "test-session-secret";
@@ -166,7 +167,7 @@ function makeDo(refuse: Set<string> = new Set()) {
   const db = makeDb(refuse);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
   internals.projectId = PROJECT_ID;

@@ -8,7 +8,7 @@
  * door a live account has to staying shut on the tombstone: signing in, an
  * old cookie, an invite by username, and any membership at all.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -59,7 +59,7 @@ import { action as onboardingAction } from "~/routes/onboarding";
 import { action as dashboardAction } from "~/routes/_app.dashboard";
 import { authMiddleware } from "~/middleware/auth.server";
 import { createSessionStorage } from "~/lib/session.server";
-import { getContributionRecord } from "~/lib/contributions.server";
+import { getContributionRecord } from "./helpers/batched-reads";
 import { userContext } from "~/middleware/auth.server";
 import { maybeRefreshToken } from "~/lib/auth.server";
 import { action as localeAction } from "~/routes/api.locale";

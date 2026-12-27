@@ -22,7 +22,7 @@
  * notifies the project's Durable Object so anyone editing in real time
  * gets dropped cleanly rather than finding out by silent failure.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { tombstoneAccount } from "~/lib/account-tombstone.server";
@@ -36,10 +36,11 @@ import { getLocale } from "~/i18n/i18next.server";
 import { getDb } from "~/lib/db.server";
 import { decrypt } from "~/lib/crypto.server";
 import { createSessionStorage } from "~/lib/session.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import {
   PRESENCE_PALETTE,
   setUserPresenceColor,
-  getUserProjectsWithStats,
+  projectStatsReads,
   listableProjects,
   requireOwner,
   requireProjectMember,
@@ -50,6 +51,8 @@ import { deleteProjectCascade } from "~/lib/import.server";
 import { redeemAsStaff } from "~/lib/join-codes.server";
 import {
   courseDisplayName,
+  courseNamesOf,
+  courseNamesQuery,
   endMembership,
   fanOutStaffJoin,
   detachCourseChildren,
@@ -125,16 +128,6 @@ export async function loader({ request, context }: Route.LoaderArgs) {
         .format(new Date(user.created_at))
     : null;
 
-  // Resolve the user's current presence colour from any of their
-  // project_members rows. setUserPresenceColor writes through to all rows
-  // so the value is consistent — `limit(1)` is sufficient.
-  const presenceRows = await db
-    .select({ presence_color: project_members.presence_color })
-    .from(project_members)
-    .where(eq(project_members.user_id, user.id))
-    .limit(1);
-  const currentPresenceColor = presenceRows[0]?.presence_color ?? null;
-
   // Connected sites — read-only summary list for the account page.
   //
   // The schema's `projects` table has no `title` column — site titles
@@ -143,34 +136,48 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // row label; that string is always present and recognisable to
   // convenors. A later iteration can upgrade to `project_config.title`
   // with a fallback to the repo name.
-  const projectRows = await getUserProjectsWithStats(db, user.id);
+  const memberships = (await readLoaderSite(context, request, env, user.id)).memberships;
   // The card is a list, so children the user holds only an instructor row on
-  // are left out of it. `projectRows` itself is not filtered:
-  // the danger-zone derivations below are about what deleting this account
-  // would do to other people, and a row hidden from a list is still a row.
-  const listedRows = listableProjects(projectRows);
-  // A site that belongs to a course is marked with the course's name.
+  // are left out of it. The danger-zone derivations below are about what
+  // deleting this account would do to other people, and a row hidden from a
+  // list is still a row. A site that belongs to a course is marked with the
+  // course's name.
   const courseIds = [
-    ...new Set(listedRows.map((p) => p.parent_project_id).filter((id): id is number => id != null)),
-  ];
-  const courseNames = new Map(
-    await Promise.all(
-      courseIds.map(async (id) => [id, await courseDisplayName(db, id)] as const),
+    ...new Set(
+      listableProjects(memberships).map((p) => p.parent_project_id).filter((id): id is number => id != null),
     ),
-  );
+  ];
+  const stats = projectStatsReads(db, user.id, memberships);
+  // Everything the page reads goes out in one round trip.
+  const [presenceRows, courseRows, ...statsAnswers] = await db.batch([
+    // The user's current presence colour, from any of their project_members
+    // rows: setUserPresenceColor writes through to all rows so the value is
+    // consistent — `limit(1)` is sufficient.
+    db
+      .select({ presence_color: project_members.presence_color })
+      .from(project_members)
+      .where(eq(project_members.user_id, user.id))
+      .limit(1),
+    courseNamesQuery(db, courseIds),
+    ...stats.reads,
+  ]);
+  const currentPresenceColor = presenceRows[0]?.presence_color ?? null;
+  const courseNameById = courseNamesOf(courseRows);
+  const projectRows = stats.finish(...(statsAnswers as Parameters<typeof stats.finish>));
+  const listedRows = listableProjects(projectRows);
   const projects: ConnectedSitesProject[] = listedRows.map((p) => ({
     id: p.id,
     title: p.github_repo_full_name,
     userRole: p.userRole,
     last_edited_at: p.last_edited_at,
     collaborator_count: p.collaborator_count,
-    courseName: (p.parent_project_id != null && courseNames.get(p.parent_project_id)) || null,
+    courseName: (p.parent_project_id != null && courseNameById.get(p.parent_project_id)) || null,
   }));
 
   // Derive the danger-zone gate inputs in-memory from the existing
   // projectRows. No new DB call — convenor membership, collaborator
   // count, and the per-project collaborator_count are all already
-  // attached by getUserProjectsWithStats.
+  // attached by `projectStatsReads`.
   //
   // The gate exists to prevent collaborators from being orphaned by an
   // account deletion, so it only triggers for convener projects that

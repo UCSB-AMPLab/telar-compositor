@@ -8,7 +8,7 @@
  *
  * Run against SQLite with the repository's migrations.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -16,9 +16,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const active = vi.hoisted(() => ({ projectId: 7 }));
 
 vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: async () => ({
-    project: { id: active.projectId, github_repo_full_name: "o/a" },
-    userRole: "convenor",
+  readLoaderSite: async () => ({
+    memberships: [],
+    active: { project: { id: active.projectId, github_repo_full_name: "o/a" }, userRole: "convenor" },
+    handoffSite: undefined,
   }),
 }));
 vi.mock("~/lib/panel-preview-config.server", () => ({

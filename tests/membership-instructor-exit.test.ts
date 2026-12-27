@@ -20,7 +20,7 @@
  *     make a solo student's site look convened-with-collaborators and
  *     block their own account deletion.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -31,8 +31,8 @@ import { users, projects, project_members } from "~/db/schema";
 import { createMemoryD1, asD1, type MemoryD1 } from "./helpers/d1-memory";
 import {
   isMembershipExitRefused,
-  getUserProjectsWithStats,
 } from "~/lib/membership.server";
+import { getUserProjectsWithStats } from "./helpers/batched-reads";
 
 let memory: MemoryD1;
 let db: ReturnType<typeof drizzle<typeof schema>>;

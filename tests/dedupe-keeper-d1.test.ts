@@ -14,7 +14,7 @@
  * a few statements later — so the query moves rather than multiplying. The
  * query-count test below is what holds that promise to account.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -34,6 +34,7 @@ vi.mock("cloudflare:workers", () => ({
 
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -135,7 +136,7 @@ function makeDo(seed: D1Seed) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);
@@ -426,7 +427,7 @@ describe("The victim's D1 row survives a slug collision", () => {
 // ---------------------------------------------------------------------------
 
 describe("snapshot D1 traffic", () => {
-  it("issues exactly one keyed SELECT per top-level entity table", async () => {
+  it("issues exactly one SELECT per entity table, the nested ones included", async () => {
     const { doInstance, db, ydoc } = makeDo({
       stories: [{ id: 11, story_id: "s1" }],
       steps: new Map([[11, [21]]]),
@@ -468,20 +469,21 @@ describe("snapshot D1 traffic", () => {
 
     await snapshot(doInstance);
 
-    const count = (re: RegExp) => db.selects().filter((s) => re.test(s)).length;
+    // `answerSaveReads` asks this fake for ids and keys in its own statements;
+    // the save's name the columns it compares as well.
+    const own = db.selects().filter((s) => !/^SELECT (id|id, \w+|parent_project_id) FROM/.test(s));
+    const count = (re: RegExp) => own.filter((s) => re.test(s)).length;
     // One per table, each already carrying its human key — the dedupe keeper
     // and the adopt-or-reinsert branch share the single read.
     expect(count(/FROM stories WHERE project_id/)).toBe(1);
     expect(count(/FROM objects WHERE project_id/)).toBe(1);
     expect(count(/FROM glossary_terms WHERE project_id/)).toBe(1);
     expect(count(/FROM project_pages WHERE project_id/)).toBe(1);
-    // The nested walkers are per-parent and untouched by the keeper change.
-    expect(count(/FROM steps WHERE story_id/)).toBe(1);
-    expect(count(/FROM layers WHERE step_id/)).toBe(1);
+    // Steps and layers are read for the whole project, not once per parent.
+    expect(count(/FROM steps st INNER JOIN stories .* WHERE s\.project_id/)).toBe(1);
+    expect(count(/FROM layers l INNER JOIN steps .* WHERE s\.project_id/)).toBe(1);
     // And every entity SELECT fetches the human key alongside the id.
-    expect(db.selects().filter((s) => /FROM stories WHERE project_id/.test(s))[0])
-      .toMatch(/SELECT id, story_id FROM stories/);
-    expect(db.selects().filter((s) => /FROM objects WHERE project_id/.test(s))[0])
-      .toMatch(/SELECT id, object_id FROM objects/);
+    expect(own.find((s) => /FROM stories WHERE project_id/.test(s))).toMatch(/^SELECT id, story_id, /);
+    expect(own.find((s) => /FROM objects WHERE project_id/.test(s))).toMatch(/^SELECT id, object_id, /);
   });
 });

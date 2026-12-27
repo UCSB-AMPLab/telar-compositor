@@ -14,7 +14,7 @@
  * replayed into an in-memory SQLite (tests/helpers/d1-memory.ts), so the
  * divergence under test is the one production D1 would hold, not a stand-in.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -36,6 +36,7 @@ import { signInternalMarker } from "../workers/auth";
 import { createMemoryD1, asD1, type MemoryD1 } from "./helpers/d1-memory";
 import { markLoaded } from "./helpers/claimed-document";
 import { plantHalt } from "./helpers/halted-document";
+import { ROW_BATCH, refuseStatement } from "./helpers/refuse-statement";
 
 const PROJECT_ID = 1;
 const SECRET = "test-session-secret";
@@ -65,14 +66,12 @@ function makeColdDo(db: D1Database) {
   );
 }
 
-/** The binding with its row batch refused. INSERTs and the blob write still
- *  land, which is what makes the blob outrun the rows. */
+/** The binding with its row batch refused. Reads, INSERTs and the blob write
+ *  still land, which is what makes the blob outrun the rows. */
 function withFailingBatch(memory: MemoryD1): D1Database {
-  return {
-    prepare: (sql: string) => memory.prepare(sql),
-    batch: async () => { throw new Error("D1_ERROR: batch failed"); },
-    exec: (sql: string) => memory.exec(sql),
-  } as unknown as D1Database;
+  const refusal = refuseStatement(ROW_BATCH, Infinity);
+  refusal.arm();
+  return refusal.wrap(asD1(memory));
 }
 
 async function snapshotRequest(): Promise<Request> {
@@ -194,20 +193,18 @@ describe("POST /snapshot on an evicted instance", () => {
     (warm as unknown as { projectId: number }).projectId = PROJECT_ID;
     await (warm as unknown as { ensureDocLoaded: () => Promise<void> }).ensureDocLoaded();
     await (warm as unknown as { snapshotToD1: () => Promise<void> }).snapshotToD1();
-    memory.raw.exec("UPDATE projects SET updated_at = '1999-01-01T00:00:00.000Z' WHERE id = 1");
 
     const cold = makeColdDo(asD1(memory));
+    const ran = vi.spyOn(cold as unknown as { doSnapshot: () => Promise<void> }, "doSnapshot");
     const res = await cold.fetch(await snapshotRequest());
 
     expect(res.status).toBe(200);
     expect(titleOf(memory, "a")).toBe("a");
     expect(titleOf(memory, "b")).toBe("b");
-    // A 200 the route earned: the blob write stamps `updated_at`, so the old
-    // value surviving would mean nothing ran.
-    const stamp = memory.raw
-      .prepare("SELECT updated_at FROM projects WHERE id = ?")
-      .get(PROJECT_ID) as { updated_at: string };
-    expect(stamp.updated_at).not.toBe("1999-01-01T00:00:00.000Z");
+    // A 200 the route earned: the whole save ran, though D1 held every value
+    // already and there was nothing for it to write.
+    expect(ran).toHaveBeenCalledTimes(1);
+    await expect(ran.mock.results[0].value).resolves.toBeUndefined();
   });
 
   it("keeps answering 503 on a halted project, so the halt is not dressed as a failure", async () => {

@@ -5,7 +5,7 @@
  * dashboard grid. Applies transform/transition styles from dnd-kit and
  * dims the card to 40% opacity while dragging.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useSortable } from "@dnd-kit/sortable";
@@ -31,9 +31,11 @@ interface SortableStoryCardProps {
   siteBaseUrl?: string | null;
   /** The site's `telar_version`, which decides the id its tiles are under. */
   frameworkVersion?: string | null;
+  /** The card stays where it is. */
+  disabled?: boolean;
 }
 
-export function SortableStoryCard({ story, stepCount, lastSynced, coverInfo, siteBaseUrl, frameworkVersion }: SortableStoryCardProps) {
+export function SortableStoryCard({ story, stepCount, lastSynced, coverInfo, siteBaseUrl, frameworkVersion, disabled = false }: SortableStoryCardProps) {
   const {
     attributes,
     listeners,
@@ -41,7 +43,7 @@ export function SortableStoryCard({ story, stepCount, lastSynced, coverInfo, sit
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: story.id });
+  } = useSortable({ id: story.id, disabled });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -55,7 +57,7 @@ export function SortableStoryCard({ story, stepCount, lastSynced, coverInfo, sit
       style={style}
       {...attributes}
       {...listeners}
-      className={isDragging ? "cursor-grabbing" : "cursor-grab"}
+      className={isDragging ? "cursor-grabbing" : disabled ? "" : "cursor-grab"}
     >
       <StoryCard
         story={story}

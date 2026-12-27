@@ -5,12 +5,12 @@
  * otherwise its `parent_project_id`), and the caller must hold a `convenor`
  * or `instructor` row there. `tests/app-loader-course-tab.test.ts` covers
  * this through the `_app` loader's `showCourseTab`; this suite isolates the
- * helper itself, including that the no-course case returns without a query.
+ * helper itself, which answers from the caller's memberships alone.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { drizzle } from "drizzle-orm/d1";
 
 import * as schema from "~/db/schema";
@@ -97,7 +97,7 @@ describe("hasCourseStanding", () => {
     const convenor = await seedUser();
     const course = await seedProject(convenor, { kind: "course" });
 
-    const result = await membership.hasCourseStanding(db, course, convenor);
+    const result = membership.hasCourseStanding(await membership.getUserProjects(db, convenor), course);
     expect(result).toBe(true);
   });
 
@@ -108,7 +108,7 @@ describe("hasCourseStanding", () => {
     const instructor = await seedUser();
     await addMember(course.id, instructor, "instructor");
 
-    const result = await membership.hasCourseStanding(db, child, instructor);
+    const result = membership.hasCourseStanding(await membership.getUserProjects(db, instructor), child);
     expect(result).toBe(true);
   });
 
@@ -119,19 +119,27 @@ describe("hasCourseStanding", () => {
     const student = await seedUser();
     await addMember(child.id, student, "collaborator");
 
-    const result = await membership.hasCourseStanding(db, child, student);
+    const result = membership.hasCourseStanding(await membership.getUserProjects(db, student), child);
     expect(result).toBe(false);
   });
 
-  it("a plain site resolves to no course, false, with no query issued", async () => {
+  it("a plain site resolves to no course, false", async () => {
     const owner = await seedUser();
     const site = await seedProject(owner);
-    const spy = vi.spyOn(membership, "getUserRole");
+    const memberships = await membership.getUserProjects(db, owner);
 
-    const result = await membership.hasCourseStanding(db, site, owner);
+    const result = membership.hasCourseStanding(memberships, site);
 
     expect(result).toBe(false);
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+  });
+
+  it("a course the caller holds no row on gives no standing", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, { kind: "course" });
+    const stranger = await seedUser();
+    const own = await seedProject(stranger);
+
+    const result = membership.hasCourseStanding(await membership.getUserProjects(db, stranger), { ...own, parent_project_id: course.id });
+    expect(result).toBe(false);
   });
 });

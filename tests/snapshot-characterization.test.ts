@@ -22,7 +22,7 @@
  * out of scope for this refactor, which never touches blob encoding); its SQL
  * and position in the stream ARE pinned.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -49,6 +49,7 @@ import { parseTelarCsv } from "~/lib/import.server";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -261,7 +262,7 @@ function makeDo(
   opts: { failBatch?: boolean; failRunMatching?: (sql: string, binds: unknown[]) => boolean } = {},
 ) {
   const db = makeRecordingDb(seed, opts);
-  const env = { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
+  const env = { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
   const ctx = makeCtx();
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,

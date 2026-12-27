@@ -10,7 +10,7 @@
  *
  * D1 is the repository's migration chain in memory.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -40,7 +40,13 @@ vi.mock("cloudflare:workers", () => ({
 }));
 vi.mock("~/middleware/auth.server", () => ({ userContext: Symbol("userContext") }));
 vi.mock("~/lib/db.server", () => ({ getDb: () => drizzle(asD1(memory), { schema }) }));
-vi.mock("~/lib/active-project.server", () => ({ resolveActiveProjectFromRequest: vi.fn() }));
+vi.mock("~/lib/active-project.server", () => {
+  const resolveActiveProjectFromRequest = vi.fn();
+  return {
+    resolveActiveProjectFromRequest,
+    readLoaderSite: async () => ({ memberships: [], active: await resolveActiveProjectFromRequest(), handoffSite: undefined }),
+  };
+});
 vi.mock("~/lib/upgrade-gate.server", () => ({ readRepoWriteRefusal: vi.fn(async () => null) }));
 vi.mock("~/lib/crypto.server", () => ({ decrypt: vi.fn(async () => "user-token") }));
 vi.mock("~/lib/github-app.server", () => ({

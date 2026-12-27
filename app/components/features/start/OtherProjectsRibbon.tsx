@@ -4,7 +4,7 @@
  * each tile showing the project name, a status pill, and a mono recency line
  * ("edited 3d ago").
  *
- * Data comes from getUserProjectsWithStats — already user-scoped (returns only
+ * Data comes from projectStatsReads — already user-scoped (returns only
  * the caller's memberships, no cross-user leakage) and pre-sorted
  * most-recently-edited first.
  *
@@ -18,7 +18,7 @@
  *
  * Design tokens only — no hardcoded hex.
  *
- * @version v1.5.4-beta
+ * @version v1.5.8-beta
  */
 
 import { Form } from "react-router";
@@ -26,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import { useRelativeTime } from "~/lib/use-relative-time";
 import type { PillVariant } from "./WorkflowTile";
 
-/** Minimal shape consumed from getUserProjectsWithStats. */
+/** Minimal shape consumed from projectStatsReads. */
 export interface OtherProjectStat {
   id: number;
   github_repo_full_name: string;

@@ -19,13 +19,12 @@
  * from both before it matches them, so a step naming `map` is a use of an
  * object written `map.jpg` (`stepObjectResolver`).
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { eq, count, sql } from "drizzle-orm";
 import { objects, steps, stories } from "~/db/schema";
 import type { getDb } from "~/lib/db.server";
-import { tallyStepObjects } from "~/lib/object-step-counts";
 import { pythonStrip } from "~/lib/python-whitespace";
 import type { SheetEntry } from "~/lib/field-order";
 
@@ -166,27 +165,6 @@ export function objectStepCountQuery(db: DbInstance, projectId: number) {
     .innerJoin(stories, eq(steps.story_id, stories.id))
     .where(eq(stories.project_id, projectId))
     .groupBy(steps.object_id);
-}
-
-/**
- * Resolve the per-object step-reference counts for a project as a plain
- * `object_id -> count` map, keyed by the id of the object each step shows as
- * `projectObjects` (in objects.csv order) holds it. Steps bound to no object,
- * or naming none the site has, are skipped. An object with no steps in this
- * project is simply absent from the map, which the UI reads as "not used here".
- */
-export async function getObjectStepCounts(
-  db: DbInstance,
-  projectId: number,
-  projectObjects: ReadonlyArray<{ object_id: string }>,
-  frameworkVersion: string | null,
-): Promise<Record<string, number>> {
-  const rows = await objectStepCountQuery(db, projectId);
-  return tallyStepObjects(
-    rows.map((row) => ({ value: row.object_id, count: row.count })),
-    projectObjects,
-    frameworkVersion,
-  );
 }
 
 /**

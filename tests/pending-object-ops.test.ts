@@ -9,7 +9,7 @@
  * completed only when the sheet read at the caller's head is evidence that it
  * did, and dropped once it is older than the longest a lease is held.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -596,5 +596,60 @@ describe("completePendingObjectOps", () => {
     expect(result.outcomes.has(foreign)).toBe(false);
     expect(calls).toHaveLength(1);
     expect(rows().map((r) => r.id)).toEqual([other, foreign]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The ids the Publish page names removals from
+// ---------------------------------------------------------------------------
+
+describe("completion and the recorded object ids", () => {
+  const record = (ids?: string[]) => memory.raw.prepare("UPDATE projects SET publish_snapshot = ? WHERE id = 1")
+    .run(JSON.stringify({ story_ids: [], ...(ids && { committed_object_ids: ids }) }));
+  const recorded = () => JSON.parse(
+    (memory.raw.prepare("SELECT publish_snapshot s FROM projects WHERE id = 1").get() as { s: string }).s,
+  ).committed_object_ids as string[] | undefined;
+  const complete = (answer: Parameters<typeof makeEnv>[0], ...sheet: string[]) =>
+    completePendingObjectOps(makeEnv(answer).env, db, PROJECT_ID, ids(...sheet), { now: NOW });
+
+  it("gain an upload whose answer was lost, with no list there before", async () => {
+    record();
+    await registerRow(["bell"], "prepared");
+    await complete(okInsert, "bell");
+    expect(recorded()).toEqual(["bell"]);
+  });
+
+  it("gain it once beside those there, and not one held back", async () => {
+    record(["bell", "drum"]);
+    await registerRow(["bell", "flute", "harp"], "prepared");
+    await complete(okInsert, "bell", "flute");
+    expect(recorded()?.sort()).toEqual(["bell", "drum", "flute"]);
+  });
+
+  it("lose an object deleted from the repository", async () => {
+    record(["bell", "drum"]);
+    await removeRow([{ object_id: "bell", doc_id: 1 }], "prepared");
+    await complete(okRemove(), "drum");
+    expect(recorded()).toEqual(["drum"]);
+  });
+
+  it("keep an object removed from the Compositor alone, which the sheet still holds", async () => {
+    record(["bell"]);
+    await preparePendingObjectOp(db, {
+      projectId: PROJECT_ID, kind: "remove", targets: [{ object_id: "bell", doc_id: 1 }], parentSha: null, actorId: 1, state: "committed",
+    });
+    await complete(okRemove(), "bell");
+    expect(recorded()).toEqual(["bell"]);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("take the new id of a rename in the old one's place", async () => {
+    record(["bell"]);
+    await preparePendingObjectOp(db, {
+      projectId: PROJECT_ID, kind: "rename", parentSha: "h", actorId: 1, now: minutesAgo(5),
+      rename: { from: "bell", to: "big-bell", doc_id: 1, step_values: [], rules: [] } as never,
+    });
+    await complete(() => Response.json({ renames: {} }), "big-bell");
+    expect(recorded()).toEqual(["big-bell"]);
   });
 });

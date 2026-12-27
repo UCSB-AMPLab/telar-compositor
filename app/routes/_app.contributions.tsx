@@ -22,7 +22,7 @@
  * There is no instructor view and no instructor mode: an instructor is a
  * contributor on the same terms as anybody else, and sees exactly this.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useTranslation } from "react-i18next";
@@ -32,9 +32,8 @@ import type { Route } from "./+types/_app.contributions";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_config } from "~/db/schema";
-import { requireProjectMember } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
-import { getContributionRecord } from "~/lib/contributions.server";
+import { readLoaderSite } from "~/lib/active-project.server";
+import { contributionRecordReads } from "~/lib/contributions.server";
 import { getFromCollaborationDO } from "~/lib/internal-marker.server";
 import type { MemberEditingTime } from "../../workers/contribution-metrics";
 import { toContributionCsv } from "~/lib/contributions-csv";
@@ -81,19 +80,23 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   if (!user) throw new Response("Unauthorized", { status: 401 });
 
   const env = context.cloudflare.env as Env;
-  const active = await resolveActiveProjectFromRequest(request, env, user.id);
+  // No member check follows: the active site is one the caller holds a
+  // membership on.
+  const active = (await readLoaderSite(context, request, env, user.id)).active;
   if (!active) throw new Response("Not Found", { status: 404 });
 
   const db = getDb(env.DB);
-  await requireProjectMember(db, active.project.id, user.id);
-
-  const [config] = await db
-    .select({ title: project_config.title })
-    .from(project_config)
-    .where(eq(project_config.project_id, active.project.id));
-
   const times = await fetchLedgerEditingTime(env, active.project.id);
-  const record = await getContributionRecord(db, active.project.id, times);
+  const { reads, finish } = contributionRecordReads(db, active.project.id, times);
+  const [configRows, ...answers] = await db.batch([
+    db
+      .select({ title: project_config.title })
+      .from(project_config)
+      .where(eq(project_config.project_id, active.project.id)),
+    ...reads,
+  ]);
+  const [config] = configRows;
+  const record = await finish(answers);
   const projectTitle = config?.title ?? active.project.github_repo_full_name;
 
   // The CSV is the same read, served from the same loader under `?format=csv`,

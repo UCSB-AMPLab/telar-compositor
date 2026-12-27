@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.5.8-beta (2026-12-26)
+
+Fewer database requests when you open a page and when your changes are saved, and fixes to changes made while a site is loading, to connecting a site, and to removing objects.
+
+### Changes
+
+- **More people working at the same time** — Each time you opened a page, and each time your changes were saved, the Compositor sent its database many separate requests. This limited how many people could work at the same time, for example in a workshop. Now it sends far fewer in both cases.
+
+### Fixes
+
+- **Changes made while your site is loading** — If you changed something right after opening a page, before the Compositor had finished loading your site, your change could be undone the next time the site was saved. This could happen in Site settings, on Home and Pages, in the story editor, and with the "Featured on landing page" switch on an object's page. Now you can use these controls only once your site has loaded, and "Loading your site…" appears in the meantime.
+- **Settings when you connect a site** — If you chose "Edit Config First" while connecting a site and then "Save & Continue", your settings were saved, but you stayed on the same screen. Now you go on to the next step.
+- **Objects you remove before publishing** — If you uploaded an object and then removed it from the Compositor before your next publish, the removal wasn't listed on the Publish page. If you had made no other change, the page said "Everything is up to date" and you couldn't publish, so the object stayed on your site. Now the removal is listed and you can publish it. An object you removed this way before this release leaves your site the next time you publish another change.
+- **Pages with no title** — While a site had a page with no title, the Compositor couldn't save changes to its database. Your changes were kept, and they were saved once the page had a title or was deleted. Now they are saved right away. You still need to give the page a title before you publish.
+- **Importing pages on Home and Pages** — While your site was loading, the Compositor could offer to import pages that you already had. Now it waits until your site has loaded.
+- **Unpublished changes on a site left open** — On a published site that someone left open, the site settings could be counted as an unpublished change when nobody had edited them. Now they are counted only when a setting changes.
+
+### Data layer
+
+- New indexes on the tables for members, site settings, and the home page, and an unused, empty column removed from the users table. If you host your own Compositor, you can't go back to a version earlier than v1.5.0-beta after this update.
+
 ## v1.5.7-beta (2026-12-01)
 
 Fixes to the welcome message on your home page, to the message shown when a build fails, and to importing home pages.

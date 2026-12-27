@@ -9,7 +9,7 @@
  * is in, whatever the dispatch and the build then do, and hold the retry to
  * the project the commit ran against.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -59,6 +59,10 @@ vi.mock("~/lib/github-status.server", () => ({
   }),
   getCachedLatestTag: vi.fn(async () => null),
   readLatestTag: vi.fn(async () => ({ ok: false })),
+}));
+vi.mock("~/lib/committed-object-ids.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/lib/committed-object-ids.server")>()),
+  recordCommittedObjectIds: vi.fn(async () => {}),
 }));
 vi.mock("~/lib/sync.server", () => ({
   checkRepairingLegacyIds: vi.fn(async (_env: unknown, _project: unknown, _user: unknown, run: () => Promise<unknown>) => run()),
@@ -134,6 +138,7 @@ import { getCachedLatestTag } from "~/lib/github-status.server";
 import { disableGoogleSheetsInConfig, SheetsNotDisableableError, dispatchWorkflow, commitFilesToRepo, listWorkflowRunsBySha, getJobSteps, mapStepsToBuildPhases, StaleHeadError, verifySiteUrl } from "~/lib/commit.server";
 import { bumpProjectHeadFrom } from "~/lib/github-status.server";
 import { registerCommittedObjects } from "~/lib/register-objects.server";
+import { recordCommittedObjectIds } from "~/lib/committed-object-ids.server";
 import { controlFreezeLease } from "~/lib/freeze-lease.server";
 import { getFileAtRef, getFileContent, getRepoHead } from "~/lib/github.server";
 import { completePendingObjectOps, readPendingObjectOp } from "~/lib/pending-object-ops.server";
@@ -315,6 +320,39 @@ describe("upload-image registers the objects when the commit lands", () => {
     const res = await upload();
     expect(res.ok).toBe(false);
     expect(registerCommittedObjects).not.toHaveBeenCalled();
+    expect(recordCommittedObjectIds).not.toHaveBeenCalled();
+  });
+});
+
+describe("the ids the sheet holds are recorded when the commit lands", () => {
+  it("after an upload, and after a save", async () => {
+    await upload();
+    expect(vi.mocked(recordCommittedObjectIds).mock.calls.map((c) => c.slice(1))).toEqual([[42, ["a-title"]]]);
+    const { context } = buildContext();
+    await action({
+      request: post({ intent: "commit-objects", disableSheets: "false", pendingObjects: JSON.stringify(pendingOne) }),
+      context,
+      params: {},
+    } as never);
+    expect(vi.mocked(recordCommittedObjectIds).mock.calls.map((c) => c.slice(1))).toEqual([[42, ["a-title"]], [42, ["a-title"]]]);
+  });
+
+  it("without the objects whose registration has not finished", async () => {
+    vi.mocked(registerCommittedObjects).mockResolvedValue({ ok: false, error: "insert_failed" });
+    await upload();
+    const { context } = buildContext();
+    await action({
+      request: post({ intent: "commit-objects", disableSheets: "false", pendingObjects: JSON.stringify(pendingOne) }),
+      context,
+      params: {},
+    } as never);
+    vi.mocked(registerCommittedObjects).mockReset();
+    expect(vi.mocked(recordCommittedObjectIds).mock.calls.map((c) => c.slice(1))).toEqual([[42, []], [42, []]]);
+  });
+
+  it("and a record that fails leaves the upload landed", async () => {
+    vi.mocked(recordCommittedObjectIds).mockRejectedValueOnce(new Error("D1 unavailable"));
+    expect(await upload()).toMatchObject({ ok: true, registration: { ok: true } });
   });
 });
 

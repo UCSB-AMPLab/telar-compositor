@@ -9,7 +9,7 @@
  * The nested step and layer pass had the same gap for the same reason: it
  * reported nothing at all.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -32,6 +32,7 @@ vi.mock("cloudflare:workers", () => ({
 
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 const MSG_SYNC = 0;
@@ -118,7 +119,7 @@ function makeDo(seed: D1Seed) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: makeDb(seed) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(makeDb(seed)) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);

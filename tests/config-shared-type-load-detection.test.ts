@@ -13,7 +13,7 @@
  * scans, names what it finds by KEY, and changes nothing; the snapshot holds the
  * column by leaving it out of the UPDATE, which needs no read at all.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -33,6 +33,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { CONVENOR_ONLY_CONFIG_FIELDS } from "~/lib/config-fields";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -163,7 +164,7 @@ function makeDo(seed: DbSeed) {
   const db = makeDb(seed);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
   internals.projectId = PROJECT_ID;

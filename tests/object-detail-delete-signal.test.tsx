@@ -19,7 +19,7 @@
  * delete op, so the assertion that the page writes nothing is about what the
  * document holds afterwards.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -41,7 +41,7 @@ type DeleteAnswer =
   | { ok: false; error: string; objectDbId: number };
 
 let currentYDoc: Y.Doc | null = null;
-let currentProvider: { synced: boolean } | null = null;
+let currentProvider: { synced: boolean; on?: () => void; off?: () => void } | null = null;
 let currentOps: { deleteObject: ReturnType<typeof vi.fn> } | null = null;
 let fetcherState: "idle" | "submitting" = "idle";
 let fetcherData: DeleteAnswer | undefined;
@@ -470,7 +470,7 @@ describe("object detail delete — the answer is bound to the request", () => {
 describe("object detail delete — ok with no document at hand", () => {
   const unavailable: [string, () => void][] = [
     ["ops gone", () => { currentOps = null; }],
-    ["document unsynced", () => { currentProvider = { synced: false }; }],
+    ["document unsynced", () => { currentProvider = { synced: false, on: () => {}, off: () => {} }; }],
   ];
 
   for (const [label, breakIt] of unavailable) {

@@ -25,7 +25,7 @@
  * before it reads D1;
  * `insert-pending-objects` is the modal's retry of one record.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { and, asc, eq } from "drizzle-orm";
@@ -38,7 +38,7 @@ import type { Route } from "./+types/_app.objects";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { projects, objects, project_config, project_members, users } from "~/db/schema";
-import { resolveActiveProjectFromRequest, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolveActiveProjectFromRequest, siteChangedAnswer } from "~/lib/active-project.server";
 import { gatePageSite } from "~/lib/page-site-gate.server";
 import { setObjectFeatured } from "~/lib/object-featured.server";
 import { useSiteFetcher } from "~/lib/page-site";
@@ -53,17 +53,18 @@ import type { RegistrationResult } from "~/lib/register-objects.server";
 import {
   commitUnderRecord,
   completePendingObjectOps,
-  countPendingObjectOps,
   finishRecordedRegistration,
   ObjectsSheetChanged,
   pendingObjectOpIdOf,
+  pendingObjectOpIdsQuery,
   prepareObjectsCommit,
   prepareRegistrationRecord,
   readObjectsSheetAt,
   readPendingObjectOp,
 } from "~/lib/pending-object-ops.server";
 import { repairSiteConfig } from "~/lib/config-repair.server";
-import { compareSheetOrder, getObjectStepCounts, objectsSheetOrder } from "~/lib/objects.server";
+import { compareSheetOrder, objectStepCountQuery, objectsSheetOrder } from "~/lib/objects.server";
+import { tallyStepObjects } from "~/lib/object-step-counts";
 import { configFrameworkVersion, configSiteBase, sharedSiteIds } from "~/lib/object-id";
 import { readyTilesForProject } from "~/lib/tile-readiness.server";
 import { requestObjectEnrichment } from "~/lib/object-enrichment.server";
@@ -91,6 +92,7 @@ import { decrypt } from "~/lib/crypto.server";
 import { getFileContent, getFileOnDefaultBranch, getRepoHead } from "~/lib/github.server";
 import { holdOperationLease } from "~/lib/operation-lease.server";
 import { bumpObjectsReadFrom, bumpProjectHeadFrom } from "~/lib/github-status.server";
+import { recordCommittedObjectIds } from "~/lib/committed-object-ids.server";
 import { generateUniqueObjectSlug, slugify } from "~/lib/slugify";
 import { uploadIdFor } from "~/lib/object-upload-id";
 import {
@@ -134,11 +136,23 @@ function objectsReadShaOf(project: { objects_read_sha?: string | null }): string
 }
 
 /**
+ * The ids to record for a commit. Objects whose registration has not finished
+ * are left out: D1 lacks them, so the Publish page would name them as removed.
+ * The completion that registers them records them (`recordLandedOperation`).
+ */
+function idsToRecord(written: string[], added: readonly PendingObject[], registration: RegistrationResult): string[] {
+  if (registration.ok) return written;
+  const waiting = new Set(added.map((o) => o.object_id));
+  return written.filter((id) => !waiting.has(id));
+}
+
+/**
  * Record a landed objects commit: head_sha only from the commit it was built
  * on, since a parent other than the recorded head is a GitHub edit the
  * Compositor has not read, and objects_read_sha from the record the commit's
  * check compared against, since the commit's objects.csv is the one it wrote
- * from D1. Made under the objects lease the commit was made under, before it
+ * from D1, and the ids that sheet holds, which the Publish page needs to name
+ * a later removal. Made under the objects lease the commit was made under, before it
  * is released. Best-effort: the commit has landed, so a D1 failure here must
  * not report it as failed.
  */
@@ -146,6 +160,7 @@ async function recordObjectsCommit(
   db: ReturnType<typeof getDb>,
   projectId: number,
   heads: { parent: string; readSha: string | null; committed: string },
+  objectIds: readonly string[],
   label: string,
 ): Promise<void> {
   try {
@@ -157,6 +172,11 @@ async function recordObjectsCommit(
     await bumpObjectsReadFrom(db, projectId, heads.readSha, heads.committed);
   } catch (err) {
     console.error(`${label}: objects_read_sha write failed after commit`, err);
+  }
+  try {
+    await recordCommittedObjectIds(db, projectId, objectIds);
+  } catch (err) {
+    console.error(`${label}: committed object ids write failed after commit`, err);
   }
 }
 
@@ -171,7 +191,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     // No active project — send to onboarding (which creates one). Must NOT
     // bounce to /dashboard: that route now redirects to /objects, which would
@@ -180,41 +200,47 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   }
   const { project: activeProject, userRole } = resolved;
 
-  // Fetch all objects ordered by title ASC — matches the published Telar
-  // objects index (objects-index.html sorts by title), so the manager list
-  // and the live site agree. Objects are not reorderable; there is no order
-  // field to sort by.
-  const projectObjects = await db
-    .select()
-    .from(objects)
-    .where(eq(objects.project_id, activeProject.id))
-    .orderBy(asc(objects.title));
-
-  // Team members for the delete confirmation contributor warning.
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: users.github_name,
-      login: users.github_login,
-      contributions: project_members.contributions,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, activeProject.id));
+  const [projectObjects, memberRows, [config], stepObjectRows, pendingOps] = await db.batch([
+    // Objects ordered by title ASC — matches the published Telar objects
+    // index (objects-index.html sorts by title), so the manager list and the
+    // live site agree. Objects are not reorderable; there is no order field
+    // to sort by.
+    db
+      .select()
+      .from(objects)
+      .where(eq(objects.project_id, activeProject.id))
+      .orderBy(asc(objects.title)),
+    // Team members for the delete confirmation contributor warning.
+    db
+      .select({
+        userId: project_members.user_id,
+        name: users.github_name,
+        login: users.github_login,
+        contributions: project_members.contributions,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, activeProject.id)),
+    // Project config: the site base for self-hosted thumbnail URLs, and the
+    // framework version that decides the id the site gives each object.
+    db
+      .select()
+      .from(project_config)
+      .where(eq(project_config.project_id, activeProject.id))
+      .limit(1),
+    // Step references per object_id, scoped to the active project (a global
+    // count would inflate shared seeded slugs like `telar-placeholder`).
+    objectStepCountQuery(db, activeProject.id),
+    // The operations the page asks to be completed
+    // (`complete-pending-objects`); the loader only counts them.
+    pendingObjectOpIdsQuery(db, activeProject.id),
+  ]);
 
   const members = memberRows.map((m) => ({
     userId: m.userId,
     name: m.name || m.login,
     contributions: m.contributions ? JSON.parse(m.contributions) : null,
   }));
-
-  // Project config: the site base for self-hosted thumbnail URLs, and the
-  // framework version that decides the id the site gives each object.
-  const [config] = await db
-    .select()
-    .from(project_config)
-    .where(eq(project_config.project_id, activeProject.id))
-    .limit(1);
   const frameworkVersion = configFrameworkVersion(config);
 
   // The loader reads no manifest. External IIIF objects are filled from theirs
@@ -226,15 +252,15 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // the row the site shows where two share its id.
   const inSheetOrder = [...projectObjects].sort(compareSheetOrder);
 
-  // Count step references per object_id, scoped to the active project (a
-  // global count would inflate shared seeded slugs like `telar-placeholder`).
-  const objectStepCounts = await getObjectStepCounts(db, activeProject.id, inSheetOrder, frameworkVersion);
+  const objectStepCounts = tallyStepObjects(
+    stepObjectRows.map((row) => ({ value: row.object_id, count: row.count })),
+    inSheetOrder,
+    frameworkVersion,
+  );
 
   const siteBaseUrl = configSiteBase(config);
 
-  // The page asks for these to be completed (`complete-pending-objects`); the
-  // loader only counts them.
-  const pendingObjectOps = await countPendingObjectOps(db, activeProject.id);
+  const pendingObjectOps = pendingOps.length;
 
   return {
     project: activeProject,
@@ -629,7 +655,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         // it applied under the same lease, and the two move the same columns.
         await recordObjectsCommit(db, uploadActiveProject.id, {
           parent: uploadHead, readSha: uploadReadSha, committed: commitResult.newHeadSha,
-        }, "upload-image");
+        }, idsToRecord(uploadAllObjectsForCsv.map((o) => o.object_id), uploadPendingObjects, registration), "upload-image");
         return { commitResult, registration, operationId: uploadOpId };
       });
       if (uploaded.refused) {
@@ -734,6 +760,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       // The record the commit's check compared GitHub's object rows against.
       const commitReadSha = objectsReadShaOf(activeProject);
       let pendingObjects: PendingObject[] = [];
+      let committedIds: string[] = [];
       let commitRegistration!: RegistrationResult;
       // The record of this commit's objects, when it carries any.
       let commitOpId: number | null = null;
@@ -821,6 +848,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       ];
 
       // The existing CSV's comment and instruction rows are preserved.
+      committedIds = allObjectsForCsv.map((o) => o.object_id);
       const csvContent = serializeObjectsCsv(allObjectsForCsv.map(dbObjectToCsvRow), commitCsv.existingCsv);
 
       const files: Array<{ path: string; content: string }> = [
@@ -901,7 +929,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
       await recordObjectsCommit(db, activeProject.id, {
         parent: commitParent, readSha: commitReadSha, committed: commitResult.newHeadSha,
-      }, "commit-objects");
+      }, idsToRecord(committedIds, pendingObjects, commitRegistration), "commit-objects");
 
       // Post-commit: the sheets-flag and site-URL repairs reach D1 only once
       // the commit carrying them has landed, so a refused or failed commit

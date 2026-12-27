@@ -23,7 +23,7 @@
  * its `autosave-landing` action travels with the editor — a known pitfall
  * is that /dashboard's action does NOT handle autosave-landing.
  *
- * @version v1.4.0-beta
+ * @version v1.5.8-beta
  */
 
 import { and, eq, inArray } from "drizzle-orm";
@@ -33,7 +33,7 @@ import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { stories, project_config, project_landing } from "~/db/schema";
 import { requireProjectMember } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest } from "~/lib/active-project.server";
+import { readLoaderSite } from "~/lib/active-project.server";
 import { loadHomepageEditorData } from "~/lib/homepage-editor-data.server";
 import { HomepageEditor } from "~/components/features/pages/HomepageEditor";
 
@@ -54,7 +54,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     throw redirect("/onboarding");
   }

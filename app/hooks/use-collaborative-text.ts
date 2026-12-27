@@ -9,13 +9,16 @@
  * — including the local one — see the canonical Y.Text value
  * rather than optimistic local state. On SSR or pre-connection
  * (yText is null) the hook falls back to `initialValue` and
- * updates local state directly so the field remains usable.
+ * updates local state directly so the field remains usable. Where the page's
+ * document exists and has not arrived, a change is dropped instead: the text
+ * would stay local, and the document's own value would replace it on arrival.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import * as Y from "yjs";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 
 /**
  * useCollaborativeText — bind a Y.Text to React state.
@@ -46,6 +49,7 @@ export function useCollaborativeText(
   lastWriteIsOwn: () => boolean;
 } {
   const [rawValue, setRawValue] = useState(initialValue);
+  const awaitingDocument = useAwaitingDocument();
   // The same text the state holds, kept for a caller that has to know what the
   // document says NOW: a remote edit updates the document and SCHEDULES the
   // render that shows it, so a caller reading the rendered value in between
@@ -80,6 +84,7 @@ export function useCollaborativeText(
   const handleChange = useCallback(
     (newValue: string) => {
       if (!yText) {
+        if (awaitingDocument) return;
         // Fallback: local-only state before Yjs connects (SSR, pre-connection).
         liveValue.current = newValue;
         ownWriteIsLatest.current = true;
@@ -93,7 +98,7 @@ export function useCollaborativeText(
         yText.insert(0, newValue);
       }, ownOrigin.current);
     },
-    [yText]
+    [yText, awaitingDocument]
   );
 
   // Display filter: when the current value matches a known default, render

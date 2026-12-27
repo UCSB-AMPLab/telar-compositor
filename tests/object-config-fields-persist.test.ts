@@ -14,7 +14,7 @@
  * stubbed ctx/env and a hand-rolled DB that records every prepare/bind and
  * routes SELECTs by SQL substring.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -34,6 +34,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -90,7 +91,7 @@ function makeCtx() {
 
 function makeDO(rowProvider: (sql: string) => unknown[]) {
   const { DB, binds } = makeFakeDB(rowProvider);
-  const env = { DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
+  const env = { DB: answerSaveReads(DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown;
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
     env as Env,

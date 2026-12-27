@@ -48,7 +48,7 @@
  * content is shown and cannot be opened, rather than accepting text it
  * would drop.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from "react";
@@ -62,6 +62,7 @@ import { PanelRendering, usePanelGeneration } from "~/components/features/editor
 import { useLayerContent, type LayerContentDrafts, type LayerContentView } from "~/hooks/use-layer-content-drafts";
 import { useCollaborativeText } from "~/hooks/use-collaborative-text";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { holdGlossaryLinks } from "~/lib/glossary-links";
 import type { GlossaryContext, RenderedPanel } from "~/lib/card-markdown";
 import type { GlossaryTerms } from "~/lib/glossary-links";
@@ -367,10 +368,11 @@ export function PanelContent({
 }: PanelContentProps) {
   const { t } = useTranslation("editor");
   const { isPublishing } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
   const { owned, view, value, editable, kept } = useContentText(layer, drafts, readStamp);
   const fieldKey = `layer-${layer.key}-content`;
   const colour = usePresenceColour(fieldKey);
-  const disabled = !editable || isPublishing;
+  const disabled = !editable || isPublishing || awaitingDocument;
   const { open, openEditor, discardDraft, leaveEditor } = useEditorOpenings({ layer, drafts, owned, view, canOpen: !disabled, dismissed });
 
   const rendered = usePanelGeneration({ value, anchor: anchorOf(layer), glossary, config: previewConfig, siteBaseUrl });

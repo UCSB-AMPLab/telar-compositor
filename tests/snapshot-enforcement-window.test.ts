@@ -26,7 +26,7 @@
  * a gate moved into `snapshotToD1` or `doSnapshot` would nest — which Cloudflare
  * does not support and which would hang the DO on every course leave.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -50,6 +50,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { signInternalMarker } from "../workers/auth";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 const TEST_SECRET = "test-session-secret";
@@ -154,7 +155,7 @@ function makeHarness(opts: { failBatch?: boolean } = {}) {
   const db = makeFakeDB(opts.failBatch);
   const doInstance = new ProjectCollaborationDO(
     gate.ctx as unknown as DurableObjectState,
-    { DB: db.DB, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(db.DB), SESSION_SECRET: TEST_SECRET, COLLABORATION: {} } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = TEST_PROJECT_ID;
   markLoaded(doInstance);

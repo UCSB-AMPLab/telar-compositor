@@ -18,7 +18,7 @@
  * asserts the blob UPDATE was still persisted via a standalone `.run()`
  * independent of the failing batch.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -41,6 +41,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -131,7 +132,7 @@ function makeCtx() {
 function makeDoReadyToSnapshot() {
   const db = makeRejectingDb();
   const env = {
-    DB: db.DB as unknown,
+    DB: answerSaveReads(db.DB) as unknown,
     SESSION_SECRET: "test",
     COLLABORATION: {} as unknown,
   };

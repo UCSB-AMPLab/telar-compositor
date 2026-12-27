@@ -32,13 +32,14 @@
  * for the life of the map where it has one, so an open panel is not remounted
  * when the worker assigns its database id.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import { STAGE_Z, VisitorLayer } from "~/components/features/editor/FramingStage";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { usePanelDismissKeys } from "~/hooks/use-panel-dismiss-keys";
 import { panelBox, panelTier } from "~/lib/framing-stage";
 import type { PanelLevel, PanelOpenRequest } from "~/hooks/use-layer-panels";
@@ -111,6 +112,8 @@ export function StagePanels({
   renderPanel,
 }: StagePanelsProps) {
   const { t } = useTranslation("editor");
+  const { t: tCommon } = useTranslation("common");
+  const awaitingDocument = useAwaitingDocument();
   // A layer that is gone is not open, whatever was asked.
   const level: PanelLevel = requested === 2 && layer1 && layer2 ? 2 : requested >= 1 && layer1 ? 1 : 0;
   const layerRef = useRef<HTMLDivElement>(null);
@@ -200,7 +203,7 @@ export function StagePanels({
                     className="stage-panel-delete"
                     onClick={() => layer.canDelete && onDelete(n)}
                     aria-disabled={!layer.canDelete || undefined}
-                    title={!layer.canDelete ? layer.deleteTooltip ?? deleteTooltip : undefined}
+                    title={!layer.canDelete ? (awaitingDocument ? tCommon("loading_document") : layer.deleteTooltip ?? deleteTooltip) : undefined}
                     aria-label={t("layer.delete_title")}
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />

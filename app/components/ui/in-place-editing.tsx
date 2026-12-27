@@ -52,7 +52,7 @@
  * Another author's presence on the field outlines the block as it outlines
  * the field.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import {
   useCallback,
@@ -69,6 +69,7 @@ import { useTranslation } from "react-i18next";
 import * as Y from "yjs";
 import { useCollaborativeText, type CollaborativeText } from "~/hooks/use-collaborative-text";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import type { DoneReason } from "~/components/ui/InlineTextField";
 import {
   clearRecovered,
@@ -619,7 +620,11 @@ export function InPlaceBlock({
   const ownMarkerId = useId();
   const markerId = sharedMarkerId ?? ownMarkerId;
   const colour = usePresenceColour(fieldKey);
-  const { isPublishing } = useCollaborationContext();
+  const { isPublishing: publishing } = useCollaborationContext();
+  // The value can be read and focused; it is opened for editing once the
+  // document it is written to has arrived.
+  const awaitingDocument = useAwaitingDocument();
+  const isPublishing = publishing || awaitingDocument;
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as Element).closest("a");
     if (link && (event.metaKey || event.ctrlKey)) return;

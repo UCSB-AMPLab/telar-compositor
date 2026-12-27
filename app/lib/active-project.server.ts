@@ -14,12 +14,12 @@
  * tests mocking `~/lib/membership.server` and `~/lib/session.server` at the
  * module boundary continue to intercept the primitives it delegates to.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { data } from "react-router";
 import { getDb } from "~/lib/db.server";
-import { resolveActiveProject } from "~/lib/membership.server";
+import { activeProjectOf, getUserProjects, resolveActiveProject, type UserProjectRow } from "~/lib/membership.server";
 import { createSessionStorage } from "~/lib/session.server";
 import { SITE_CHANGED } from "~/lib/page-site";
 import { readHandoffSite, readTabSite } from "~/lib/tab-site";
@@ -66,6 +66,55 @@ export async function resolveActiveProjectFromRequest(
   const db = getDb(env.DB);
   const hint = siteHint(request, sessionActiveId);
   return resolveActiveProject(db, userId, hint.siteId);
+}
+
+/** What the loaders of one request share: the caller's sites and the one on screen. */
+export interface LoaderSite {
+  /** Every site the caller holds a membership on; listing suppression is the reader's. */
+  memberships: UserProjectRow[];
+  /** The site the request resolves to and the caller's role on it; null with no membership. */
+  active: Awaited<ReturnType<typeof activeProjectOf>>;
+  /** The hand-off cookie's site, when the request carried one. */
+  handoffSite: number | undefined;
+}
+
+const loaderSites = new WeakMap<object, Promise<LoaderSite>>();
+
+/**
+ * The caller's sites and active site for the loaders of one request.
+ *
+ * React Router runs the layout's loader and the page's loader together on one
+ * `context`, and each needs the same site and role. The first to ask starts the
+ * read and the others wait on it. A read that fails fails for every loader
+ * alike. Nothing here may be changed by a reader: copy before enriching.
+ *
+ * Loaders only. An action resolves its own site (`resolveActiveProjectFromRequest`,
+ * `resolvePageProject`), because in a document POST the action and the loaders
+ * that follow it share one `context`, and those loaders must read what the
+ * action wrote.
+ */
+export function readLoaderSite(
+  context: object,
+  request: Request,
+  env: Env,
+  userId: number,
+): Promise<LoaderSite> {
+  let read = loaderSites.get(context);
+  if (!read) {
+    read = loadSite(request, env, userId);
+    loaderSites.set(context, read);
+  }
+  return read;
+}
+
+async function loadSite(request: Request, env: Env, userId: number): Promise<LoaderSite> {
+  const sessionStorage = createSessionStorage(env.SESSION_SECRET);
+  const session = await sessionStorage.getSession(request.headers.get("Cookie"));
+  const hint = siteHint(request, session.get("activeProjectId") as number | undefined);
+  const db = getDb(env.DB);
+  const memberships = await getUserProjects(db, userId);
+  const active = await activeProjectOf(db, memberships, hint.siteId);
+  return { memberships, active, handoffSite: hint.handoffSite };
 }
 
 type ActiveProject = NonNullable<Awaited<ReturnType<typeof resolveActiveProject>>>;

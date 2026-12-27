@@ -28,7 +28,7 @@
  * must keep working are pinned alongside: a cold DO with no `yjs_state`, a repo
  * with no pages, a repo whose pages all already exist, and a partial overlap.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -105,6 +105,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { signInternalMarker } from "../workers/auth";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 const TEST_SECRET = "sess-secret";
@@ -388,7 +389,7 @@ function makeDo(seed: DbSeed, opts: { docLoaded?: boolean } = {}) {
   const db = makeDb(seed);
   const doInstance = new ProjectCollaborationDO(
     makeCtx() as unknown as DurableObjectState,
-    { DB: db.DB as unknown, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: TEST_SECRET, COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   if (opts.docLoaded ?? true) markLoaded(doInstance);

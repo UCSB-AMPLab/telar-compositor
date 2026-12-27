@@ -31,7 +31,7 @@
  * implementation here would be a second gate to keep in step with the
  * first.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { useState } from "react";
@@ -41,7 +41,6 @@ import { useSiteFetcher } from "~/lib/page-site";
 import { useTranslation } from "react-i18next";
 import type { Route } from "./+types/_app.course";
 import { userContext } from "~/middleware/auth.server";
-import type { AuthenticatedUser } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import {
   projects,
@@ -51,11 +50,12 @@ import {
   users,
 } from "~/db/schema";
 import { requireCourseAccess } from "~/lib/course-gate.server";
-import { requireCourseCodeManager } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { hasCourseStanding, requireCourseCodeManager } from "~/lib/membership.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import type { LoaderSite } from "~/lib/active-project.server";
 import {
-  listCourseChildren,
-  listCourseStaff,
+  courseChildIdsQuery,
+  courseStaffQuery,
   detachChildFromCourse,
 } from "~/lib/course-membership.server";
 import type { CourseMembershipEnv } from "~/lib/course-membership.server";
@@ -98,34 +98,6 @@ interface CourseCode {
 // ---------------------------------------------------------------------------
 
 /**
- * The caller's standing on the course they are running.
- *
- * The gate is answered before standing is looked up, so a caller without
- * the password learns nothing about the project the session names. Then
- * `requireCourseCodeManager` settles the three refusals this screen owes
- * in one call: no active project, an active project that is not a course,
- * and a caller who is neither the convenor nor an instructor member. All
- * three are the same 403 — a screen that distinguished them would report
- * whether a course exists to someone with no standing on it.
- *
- * `"collaborator"` names the code role being asked about, not the
- * caller's: it is class-code management, the right every
- * member of a course's staff. The convenor-only rights are decided from
- * the `role` this returns.
- */
-async function requireCourseStaffOnActiveProject(
-  request: Request,
-  env: Env,
-  user: AuthenticatedUser,
-) {
-  requireCourseAccess(user);
-
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
-  if (!resolved) throw new Response("Forbidden", { status: 403 });
-  return requireCourseStaffFrom(getDb(env.DB), resolved.project, user.id);
-}
-
-/**
  * The course `project` belongs to, and the caller's standing on it: the
  * project itself when it is a course, else its parent.
  */
@@ -164,82 +136,125 @@ async function requireCourseStaffFrom(
 // Loader
 // ---------------------------------------------------------------------------
 
+/**
+ * The loader's version of `requireCourseStaffFrom`, answered from the caller's
+ * memberships: the course is the active project when it is one, else its
+ * parent, and the caller must hold a `convenor` or `instructor` row there
+ * (`hasCourseStanding`). Only a parent course is read, for its kind and name.
+ * Every refusal is the same 403.
+ */
+async function courseStaffOf(
+  db: ReturnType<typeof getDb>,
+  site: LoaderSite,
+): Promise<{ course: { id: number; github_repo_full_name: string }; role: MemberRole }> {
+  const active = site.active;
+  if (!active) throw new Response("Forbidden", { status: 403 });
+  const { project } = active;
+  if (!hasCourseStanding(site.memberships, project)) throw new Response("Forbidden", { status: 403 });
+  const courseId = project.kind === "course" ? project.id : project.parent_project_id!;
+  const role = site.memberships.find((p) => p.id === courseId)!.userRole;
+  if (courseId === project.id) return { course: project, role };
+  const [course] = await db
+    .select({ id: projects.id, kind: projects.kind, github_repo_full_name: projects.github_repo_full_name })
+    .from(projects)
+    .where(eq(projects.id, courseId))
+    .limit(1);
+  if (!course || course.kind !== "course") throw new Response("Forbidden", { status: 403 });
+  return { course, role };
+}
+
 export async function loader({ request, context }: Route.LoaderArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Unauthorized", { status: 401 });
 
   const env = context.cloudflare.env as Env;
-  const { db, course, role } = await requireCourseStaffOnActiveProject(
-    request,
-    env,
-    user,
-  );
+  requireCourseAccess(user);
+  const db = getDb(env.DB);
+  const { course, role } = await courseStaffOf(db, await readLoaderSite(context, request, env, user.id));
   const isConvenor = role === "convenor";
 
-  // The children come from the shared helper rather than from a query
-  // written here, so the screen and the redemption side effects can never
-  // disagree about what "the children of this course" means.
-  const childIds = await listCourseChildren(db, course.id);
+  // Everything else the screen shows is read in one round trip. The children
+  // come from the shared query rather than one written here, so the screen
+  // and the redemption side effects can never disagree about what "the
+  // children of this course" means. The staff are the convenor's alone, and
+  // the role is settled above.
+  const childIds = courseChildIdsQuery(db, course.id);
+  const [childRows, configRows, memberRows, codeRows, courseTitleRows, ...staffAnswers] = await db.batch([
+    db
+      .select({ id: projects.id, repo: projects.github_repo_full_name })
+      .from(projects)
+      .where(inArray(projects.id, childIds)),
+    db
+      .select({
+        project_id: project_config.project_id,
+        title: project_config.title,
+      })
+      .from(project_config)
+      .where(inArray(project_config.project_id, childIds)),
+    db
+      .select({
+        project_id: project_members.project_id,
+        user_id: project_members.user_id,
+        role: project_members.role,
+        github_name: users.github_name,
+        github_login: users.github_login,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(inArray(project_members.project_id, childIds)),
+    db
+      .select({
+        id: project_invites.id,
+        token: project_invites.token,
+        label: project_invites.label,
+        conferred_role: project_invites.conferred_role,
+        expires_at: project_invites.expires_at,
+        revoked_at: project_invites.revoked_at,
+      })
+      .from(project_invites)
+      .where(eq(project_invites.project_id, course.id)),
+    db
+      .select({ title: project_config.title })
+      .from(project_config)
+      .where(eq(project_config.project_id, course.id))
+      .limit(1),
+    ...(isConvenor
+      ? ([
+          courseStaffQuery(db, course.id),
+          db
+            .select({
+              user_id: project_members.user_id,
+              role: project_members.role,
+              github_name: users.github_name,
+              github_login: users.github_login,
+            })
+            .from(project_members)
+            .innerJoin(users, eq(project_members.user_id, users.id))
+            .where(eq(project_members.project_id, course.id)),
+        ] as const)
+      : []),
+  ]);
 
   const children: CourseChild[] = [];
-  if (childIds.length > 0) {
-    const [childRows, configRows, memberRows] = await Promise.all([
-      db
-        .select({ id: projects.id, repo: projects.github_repo_full_name })
-        .from(projects)
-        .where(inArray(projects.id, childIds)),
-      db
-        .select({
-          project_id: project_config.project_id,
-          title: project_config.title,
-        })
-        .from(project_config)
-        .where(inArray(project_config.project_id, childIds)),
-      db
-        .select({
-          project_id: project_members.project_id,
-          user_id: project_members.user_id,
-          role: project_members.role,
-          github_name: users.github_name,
-          github_login: users.github_login,
-        })
-        .from(project_members)
-        .innerJoin(users, eq(project_members.user_id, users.id))
-        .where(inArray(project_members.project_id, childIds)),
-    ]);
-
-    const titleByProject = new Map(configRows.map((c) => [c.project_id, c.title]));
-    for (const child of childRows) {
-      children.push({
-        id: child.id,
-        title: titleByProject.get(child.id) || child.repo,
-        repo: child.repo,
-        members: memberRows
-          .filter((m) => m.project_id === child.id)
-          .map((m) => ({
-            userId: m.user_id,
-            name: m.github_name || m.github_login,
-            role: m.role as MemberRole,
-          })),
-      });
-    }
+  const titleByProject = new Map(configRows.map((c) => [c.project_id, c.title]));
+  for (const child of childRows) {
+    children.push({
+      id: child.id,
+      title: titleByProject.get(child.id) || child.repo,
+      repo: child.repo,
+      members: memberRows
+        .filter((m) => m.project_id === child.id)
+        .map((m) => ({
+          userId: m.user_id,
+          name: m.github_name || m.github_login,
+          role: m.role as MemberRole,
+        })),
+    });
   }
 
   // Every invite row on a course project is a code: `generate-invite` and
   // `send-invite` are refused on `kind = "course"`, so no legacy link can
   // have been minted here.
-  const codeRows = await db
-    .select({
-      id: project_invites.id,
-      token: project_invites.token,
-      label: project_invites.label,
-      conferred_role: project_invites.conferred_role,
-      expires_at: project_invites.expires_at,
-      revoked_at: project_invites.revoked_at,
-    })
-    .from(project_invites)
-    .where(eq(project_invites.project_id, course.id));
-
   // An instructor-role code is the staff list by another door,
   // so an instructor is not sent one. Withholding the affordance would not
   // be enough: the token IS the power to admit staff, and a token in the
@@ -255,39 +270,26 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       revokedAt: r.revoked_at,
     }));
 
-  // The staff list is the convenor's alone. Read through the
-  // shared helper so this screen and the copy-down agree on who staff are;
-  // the helper answers with ids, and the names are joined here.
+  // The staff list is the convenor's alone. The ids come from the shared
+  // query, so this screen and the copy-down agree on who staff are, and the
+  // names are joined here.
   let staff: RosterMember[] | null = null;
   if (isConvenor) {
-    const staffIds = await listCourseStaff(db, course.id);
-    const staffRows =
-      staffIds.length === 0
-        ? []
-        : await db
-            .select({
-              user_id: project_members.user_id,
-              role: project_members.role,
-              github_name: users.github_name,
-              github_login: users.github_login,
-            })
-            .from(project_members)
-            .innerJoin(users, eq(project_members.user_id, users.id))
-            .where(eq(project_members.project_id, course.id));
+    const [staffIds, staffRows] = staffAnswers as [Array<{ user_id: number }>, Array<{
+      user_id: number;
+      role: string;
+      github_name: string | null;
+      github_login: string;
+    }>];
+    const staffIdSet = new Set(staffIds.map((r) => r.user_id));
     staff = staffRows
-      .filter((r) => staffIds.includes(r.user_id))
+      .filter((r) => staffIdSet.has(r.user_id))
       .map((r) => ({
         userId: r.user_id,
         name: r.github_name || r.github_login,
         role: r.role as MemberRole,
       }));
   }
-
-  const courseTitleRows = await db
-    .select({ title: project_config.title })
-    .from(project_config)
-    .where(eq(project_config.project_id, course.id))
-    .limit(1);
 
   return {
     course: {

@@ -1,0 +1,3405 @@
+{
+  "stories": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": null,
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "user_id": 1,
+        "github_repo_full_name": "ana/site",
+        "installation_id": 1,
+        "github_pages_url": "https://ana.github.io/site",
+        "onboarding_completed": false,
+        "head_sha": "abc123",
+        "objects_read_sha": null,
+        "legacy_ids_repaired_at": null,
+        "page_files_json": null,
+        "story_files_to_delete_json": null,
+        "published_sha": null,
+        "last_synced_at": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "import_baseline": null,
+        "yjs_generation": null,
+        "yjs_seq": null,
+        "yjs_write": 0,
+        "created_at": "2026-12-01T09:00:00.000Z",
+        "updated_at": "2026-12-01T09:00:00.000Z",
+        "gh_repo_available": null,
+        "gh_remote_head_sha": null,
+        "gh_diverged": null,
+        "gh_diverged_against_sha": null,
+        "gh_checked_at": null,
+        "gh_workflows_write_missing": null,
+        "gh_install_target_type": null,
+        "origin": "imported",
+        "kind": "site",
+        "parent_project_id": null,
+        "authorship_recovered_at": null,
+        "gh_team_checked_at": null
+      },
+      "stories": [
+        {
+          "id": 1,
+          "project_id": 1,
+          "story_id": "uno",
+          "title": "Story uno",
+          "subtitle": null,
+          "byline": null,
+          "order": 1,
+          "order_key": "a0",
+          "private": false,
+          "draft": false,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-15T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        },
+        {
+          "id": 2,
+          "project_id": 1,
+          "story_id": "dos",
+          "title": "Story dos",
+          "subtitle": null,
+          "byline": null,
+          "order": 2,
+          "order_key": "a1",
+          "private": false,
+          "draft": false,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        },
+        {
+          "id": 3,
+          "project_id": 1,
+          "story_id": "tres",
+          "title": "Story tres",
+          "subtitle": null,
+          "byline": null,
+          "order": 3,
+          "order_key": "a2",
+          "private": false,
+          "draft": true,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        }
+      ],
+      "storyStepCounts": {
+        "1": 3,
+        "2": 3,
+        "3": 3
+      },
+      "showNewForm": false,
+      "members": [
+        {
+          "userId": 1,
+          "name": "Ana Pérez",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "name": "Luis Gómez",
+          "contributions": null
+        }
+      ],
+      "currentUserId": 1,
+      "userRole": "convenor"
+    }
+  },
+  "objects": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "user_id": 1,
+        "github_repo_full_name": "ana/site",
+        "installation_id": 1,
+        "github_pages_url": "https://ana.github.io/site",
+        "onboarding_completed": false,
+        "head_sha": "abc123",
+        "objects_read_sha": null,
+        "legacy_ids_repaired_at": null,
+        "page_files_json": null,
+        "story_files_to_delete_json": null,
+        "published_sha": null,
+        "last_synced_at": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "import_baseline": null,
+        "yjs_generation": null,
+        "yjs_seq": null,
+        "yjs_write": 0,
+        "created_at": "2026-12-01T09:00:00.000Z",
+        "updated_at": "2026-12-01T09:00:00.000Z",
+        "gh_repo_available": null,
+        "gh_remote_head_sha": null,
+        "gh_diverged": null,
+        "gh_diverged_against_sha": null,
+        "gh_checked_at": null,
+        "gh_workflows_write_missing": null,
+        "gh_install_target_type": null,
+        "origin": "imported",
+        "kind": "site",
+        "parent_project_id": null,
+        "authorship_recovered_at": null,
+        "gh_team_checked_at": null
+      },
+      "objects": [
+        {
+          "id": 4,
+          "project_id": 1,
+          "object_id": "obj-4",
+          "title": "Object 1",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/4.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a4"
+        },
+        {
+          "id": 3,
+          "project_id": 1,
+          "object_id": "obj-3",
+          "title": "Object 2",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/3.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a3"
+        },
+        {
+          "id": 2,
+          "project_id": 1,
+          "object_id": "obj-2",
+          "title": "Object 3",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/2.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a2"
+        },
+        {
+          "id": 1,
+          "project_id": 1,
+          "object_id": "obj-1",
+          "title": "Object 4",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/1.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-15T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a1"
+        }
+      ],
+      "objectStepCounts": {
+        "obj-1": 3,
+        "obj-2": 3,
+        "obj-3": 3
+      },
+      "siteBaseUrl": "https://ana.github.io/site",
+      "frameworkVersion": "1.8.2",
+      "sharedSiteIds": {},
+      "members": [
+        {
+          "userId": 1,
+          "name": "Ana Pérez",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "name": "Luis Gómez",
+          "contributions": null
+        }
+      ],
+      "currentUserId": 1,
+      "userRole": "convenor",
+      "pendingObjectOps": 0
+    }
+  },
+  "editor": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "story": {
+        "id": 1,
+        "project_id": 1,
+        "story_id": "uno",
+        "title": "Story uno",
+        "subtitle": null,
+        "byline": null,
+        "order": 1,
+        "order_key": "a0",
+        "private": false,
+        "draft": false,
+        "show_sections": false,
+        "created_by": null,
+        "last_edited_by": null,
+        "created_by_actor": null,
+        "updated_at": "2026-12-15T09:00:00.000Z",
+        "source_path": null,
+        "extra_columns": null
+      },
+      "steps": [
+        {
+          "id": 1,
+          "story_id": 1,
+          "step_number": 0,
+          "order_key": "a0",
+          "kind": "media",
+          "object_id": null,
+          "x": null,
+          "y": null,
+          "zoom": null,
+          "page": null,
+          "question": "Question uno 0",
+          "answer": "Answer uno 0",
+          "alt_text": null,
+          "clip_start": null,
+          "clip_end": null,
+          "loop": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 2,
+          "story_id": 1,
+          "step_number": 1,
+          "order_key": "a1",
+          "kind": "media",
+          "object_id": "obj-1",
+          "x": null,
+          "y": null,
+          "zoom": null,
+          "page": null,
+          "question": "Question uno 1",
+          "answer": "Answer uno 1",
+          "alt_text": null,
+          "clip_start": null,
+          "clip_end": null,
+          "loop": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 3,
+          "story_id": 1,
+          "step_number": 2,
+          "order_key": "a2",
+          "kind": "media",
+          "object_id": "obj-2",
+          "x": null,
+          "y": null,
+          "zoom": null,
+          "page": null,
+          "question": "Question uno 2",
+          "answer": "Answer uno 2",
+          "alt_text": null,
+          "clip_start": null,
+          "clip_end": null,
+          "loop": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 4,
+          "story_id": 1,
+          "step_number": 3,
+          "order_key": "a3",
+          "kind": "media",
+          "object_id": "obj-3",
+          "x": null,
+          "y": null,
+          "zoom": null,
+          "page": null,
+          "question": "Question uno 3",
+          "answer": "Answer uno 3",
+          "alt_text": null,
+          "clip_start": null,
+          "clip_end": null,
+          "loop": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        }
+      ],
+      "layers": [
+        {
+          "id": 1,
+          "step_id": 2,
+          "layer_number": 1,
+          "order_key": "a0",
+          "title": "Layer one",
+          "button_label": null,
+          "content": "text",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 2,
+          "step_id": 2,
+          "layer_number": 2,
+          "order_key": "a1",
+          "title": "Layer two",
+          "button_label": null,
+          "content": "more",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 3,
+          "step_id": 3,
+          "layer_number": 1,
+          "order_key": "a0",
+          "title": "Layer one",
+          "button_label": null,
+          "content": "text",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 4,
+          "step_id": 3,
+          "layer_number": 2,
+          "order_key": "a1",
+          "title": "Layer two",
+          "button_label": null,
+          "content": "more",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 5,
+          "step_id": 4,
+          "layer_number": 1,
+          "order_key": "a0",
+          "title": "Layer one",
+          "button_label": null,
+          "content": "text",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 6,
+          "step_id": 4,
+          "layer_number": 2,
+          "order_key": "a1",
+          "title": "Layer two",
+          "button_label": null,
+          "content": "more",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        }
+      ],
+      "objects": [
+        {
+          "object_id": "obj-1",
+          "title": "Object 4",
+          "thumbnail": "/img/1.jpg",
+          "image_available": false,
+          "source_url": null,
+          "alt_text": null
+        },
+        {
+          "object_id": "obj-2",
+          "title": "Object 3",
+          "thumbnail": "/img/2.jpg",
+          "image_available": false,
+          "source_url": null,
+          "alt_text": null
+        },
+        {
+          "object_id": "obj-3",
+          "title": "Object 2",
+          "thumbnail": "/img/3.jpg",
+          "image_available": false,
+          "source_url": null,
+          "alt_text": null
+        },
+        {
+          "object_id": "obj-4",
+          "title": "Object 1",
+          "thumbnail": "/img/4.jpg",
+          "image_available": false,
+          "source_url": null,
+          "alt_text": null
+        }
+      ],
+      "siteBaseUrl": "https://ana.github.io/site",
+      "frameworkVersion": "1.8.2",
+      "siteLang": "en",
+      "repoFullName": "ana/site",
+      "members": [
+        {
+          "userId": 1,
+          "name": "Ana Pérez",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "name": "Luis Gómez",
+          "contributions": null
+        }
+      ],
+      "currentUserId": 1,
+      "userRole": "convenor",
+      "panelPreview": {
+        "version": "0.16.21",
+        "delimiters": [
+          {
+            "left": "$$",
+            "right": "$$",
+            "display": true
+          },
+          {
+            "left": "$",
+            "right": "$",
+            "display": false
+          },
+          {
+            "left": "\\(",
+            "right": "\\)",
+            "display": false
+          },
+          {
+            "left": "\\[",
+            "right": "\\]",
+            "display": true
+          },
+          {
+            "left": "\\begin{align}",
+            "right": "\\end{align}",
+            "display": true
+          },
+          {
+            "left": "\\begin{align*}",
+            "right": "\\end{align*}",
+            "display": true
+          },
+          {
+            "left": "\\begin{cases}",
+            "right": "\\end{cases}",
+            "display": true
+          },
+          {
+            "left": "\\begin{pmatrix}",
+            "right": "\\end{pmatrix}",
+            "display": true
+          },
+          {
+            "left": "\\begin{bmatrix}",
+            "right": "\\end{bmatrix}",
+            "display": true
+          },
+          {
+            "left": "\\begin{equation}",
+            "right": "\\end{equation}",
+            "display": true
+          },
+          {
+            "left": "\\begin{equation*}",
+            "right": "\\end{equation*}",
+            "display": true
+          }
+        ],
+        "theme": {},
+        "available": false,
+        "siteVersion": null,
+        "olderFramework": false
+      },
+      "glossaryKinds": {
+        "available": false,
+        "options": [],
+        "defaultId": "term",
+        "core": [],
+        "site": []
+      }
+    }
+  },
+  "start": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "github_repo_full_name": "ana/site"
+      },
+      "userRole": "convenor",
+      "counts": {
+        "configured": true,
+        "objects": 4,
+        "objectsUnused": 1,
+        "stories": 3,
+        "storyDrafts": 1,
+        "terms": 2,
+        "pages": 2
+      },
+      "convenorName": "Ana Pérez",
+      "collaboratorCount": 1,
+      "createdYear": 2026,
+      "summary": "Site ana/site",
+      "state": "populated",
+      "activity": [
+        {
+          "id": 1,
+          "verb": "edited",
+          "entity_type": "story",
+          "entity_id": "uno",
+          "entity_label": "Story uno",
+          "created_at": "2026-12-15T09:00:00.000Z",
+          "actor_user_id": 1,
+          "actor_github_id": 9001,
+          "actor_github_login": "ana",
+          "actor_github_name": "Ana Pérez"
+        },
+        {
+          "id": 2,
+          "verb": "added",
+          "entity_type": "object",
+          "entity_id": "obj-1",
+          "entity_label": "Object 4",
+          "created_at": "2026-12-01T09:00:00.000Z",
+          "actor_user_id": 2,
+          "actor_github_id": 9002,
+          "actor_github_login": "luis",
+          "actor_github_name": "Luis Gómez"
+        }
+      ],
+      "orphanStoryCount": 0,
+      "otherProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "head_sha": "abc123",
+          "published_sha": null,
+          "last_published_at": "2026-12-10T00:00:00.000Z",
+          "last_edited_at": "2026-12-15T09:00:00.000Z"
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "head_sha": "abc123",
+          "published_sha": null,
+          "last_published_at": null,
+          "last_edited_at": "2026-12-01T09:00:00.000Z"
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "head_sha": "abc123",
+          "published_sha": null,
+          "last_published_at": null,
+          "last_edited_at": "2026-12-01T09:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "contributions": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "projectTitle": "Site ana/site",
+      "currentUserId": 1,
+      "projectId": 1,
+      "members": [
+        {
+          "userId": 1,
+          "displayName": "Ana Pérez",
+          "color": "#E47A6F",
+          "role": "convenor",
+          "former": false,
+          "kinds": {
+            "steps": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "panels": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "objects": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "pages": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "glossary": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            }
+          },
+          "editingSeconds": 0,
+          "writingSeconds": 0
+        },
+        {
+          "userId": 2,
+          "displayName": "Luis Gómez",
+          "color": "#6B9FE4",
+          "role": "collaborator",
+          "former": false,
+          "kinds": {
+            "steps": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "panels": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "objects": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "pages": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            },
+            "glossary": {
+              "added": 0,
+              "edited": 0,
+              "words": null
+            }
+          },
+          "editingSeconds": 0,
+          "writingSeconds": 0
+        }
+      ],
+      "hasWordsAndTime": false
+    }
+  },
+  "course": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 2,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/second",
+      "unpublishedCount": 0,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": null
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "instructor",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [],
+      "sidebarSeats": {
+        "used": 1,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": true,
+      "showCourseTab": true,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/second",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": false
+    },
+    "page": {
+      "course": {
+        "id": 2,
+        "title": "Site ana/second"
+      },
+      "role": "convenor",
+      "children": [
+        {
+          "id": 3,
+          "title": "Site ana/third",
+          "repo": "ana/third",
+          "members": [
+            {
+              "userId": 1,
+              "name": "Ana Pérez",
+              "role": "convenor"
+            },
+            {
+              "userId": 3,
+              "name": "Marta Rojas",
+              "role": "collaborator"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Site marta/fourth",
+          "repo": "marta/fourth",
+          "members": [
+            {
+              "userId": 3,
+              "name": "Marta Rojas",
+              "role": "convenor"
+            }
+          ]
+        }
+      ],
+      "codes": [
+        {
+          "id": 2,
+          "token": "CLASS-2026",
+          "label": "Fall group",
+          "role": "collaborator",
+          "expiresAt": "2027-12-01T00:00:00.000Z",
+          "revokedAt": null
+        }
+      ],
+      "staff": [
+        {
+          "userId": 1,
+          "name": "Ana Pérez",
+          "role": "convenor"
+        },
+        {
+          "userId": 2,
+          "name": "Luis Gómez",
+          "role": "instructor"
+        }
+      ]
+    }
+  },
+  "dashboard": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "status": 302,
+      "location": "/objects"
+    }
+  },
+  "glossary": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "user_id": 1,
+        "github_repo_full_name": "ana/site",
+        "installation_id": 1,
+        "github_pages_url": "https://ana.github.io/site",
+        "onboarding_completed": false,
+        "head_sha": "abc123",
+        "objects_read_sha": null,
+        "legacy_ids_repaired_at": null,
+        "page_files_json": null,
+        "story_files_to_delete_json": null,
+        "published_sha": null,
+        "last_synced_at": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "import_baseline": null,
+        "yjs_generation": null,
+        "yjs_seq": null,
+        "yjs_write": 0,
+        "created_at": "2026-12-01T09:00:00.000Z",
+        "updated_at": "2026-12-01T09:00:00.000Z",
+        "gh_repo_available": null,
+        "gh_remote_head_sha": null,
+        "gh_diverged": null,
+        "gh_diverged_against_sha": null,
+        "gh_checked_at": null,
+        "gh_workflows_write_missing": null,
+        "gh_install_target_type": null,
+        "origin": "imported",
+        "kind": "site",
+        "parent_project_id": null,
+        "authorship_recovered_at": null,
+        "gh_team_checked_at": null
+      },
+      "currentUserId": 1,
+      "userRole": "convenor",
+      "memberIds": [
+        1,
+        2
+      ],
+      "theme": "trama",
+      "storedGlossaryKinds": null,
+      "glossaryKinds": {
+        "available": false,
+        "options": [],
+        "defaultId": "term",
+        "core": [],
+        "site": []
+      }
+    }
+  },
+  "homepage": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "user_id": 1,
+        "github_repo_full_name": "ana/site",
+        "installation_id": 1,
+        "github_pages_url": "https://ana.github.io/site",
+        "onboarding_completed": false,
+        "head_sha": "abc123",
+        "objects_read_sha": null,
+        "legacy_ids_repaired_at": null,
+        "page_files_json": null,
+        "story_files_to_delete_json": null,
+        "published_sha": null,
+        "last_synced_at": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "import_baseline": null,
+        "yjs_generation": null,
+        "yjs_seq": null,
+        "yjs_write": 0,
+        "created_at": "2026-12-01T09:00:00.000Z",
+        "updated_at": "2026-12-01T09:00:00.000Z",
+        "gh_repo_available": null,
+        "gh_remote_head_sha": null,
+        "gh_diverged": null,
+        "gh_diverged_against_sha": null,
+        "gh_checked_at": null,
+        "gh_workflows_write_missing": null,
+        "gh_install_target_type": null,
+        "origin": "imported",
+        "kind": "site",
+        "parent_project_id": null,
+        "authorship_recovered_at": null,
+        "gh_team_checked_at": null
+      },
+      "config": {
+        "id": 1,
+        "project_id": 1,
+        "title": "Site ana/site",
+        "lang": "en",
+        "baseurl": "/site",
+        "url": "https://ana.github.io",
+        "telar_version": "1.8.2",
+        "theme": "trama",
+        "description": null,
+        "author": null,
+        "email": null,
+        "logo": null,
+        "include_demo_content": true,
+        "google_sheets_enabled": false,
+        "google_sheets_published_url": null,
+        "show_on_homepage": true,
+        "show_story_steps": true,
+        "show_object_credits": true,
+        "browse_and_search": true,
+        "show_link_on_homepage": true,
+        "show_sample_on_homepage": false,
+        "collection_mode": false,
+        "featured_count": 4,
+        "answer_word_limit": null,
+        "skip_stories": false,
+        "story_key": null,
+        "navigation_json": null,
+        "glossary_kinds_json": null,
+        "updated_at": "2026-12-15T09:00:00.000Z"
+      },
+      "landing": {
+        "id": 1,
+        "project_id": 1,
+        "stories_heading": "Stories",
+        "stories_intro": null,
+        "objects_heading": null,
+        "objects_intro": null,
+        "welcome_body": null,
+        "updated_at": "2026-12-01T09:00:00.000Z"
+      },
+      "stories": [
+        {
+          "id": 1,
+          "project_id": 1,
+          "story_id": "uno",
+          "title": "Story uno",
+          "subtitle": null,
+          "byline": null,
+          "order": 1,
+          "order_key": "a0",
+          "private": false,
+          "draft": false,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-15T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        },
+        {
+          "id": 2,
+          "project_id": 1,
+          "story_id": "dos",
+          "title": "Story dos",
+          "subtitle": null,
+          "byline": null,
+          "order": 2,
+          "order_key": "a1",
+          "private": false,
+          "draft": false,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        },
+        {
+          "id": 3,
+          "project_id": 1,
+          "story_id": "tres",
+          "title": "Story tres",
+          "subtitle": null,
+          "byline": null,
+          "order": 3,
+          "order_key": "a2",
+          "private": false,
+          "draft": true,
+          "show_sections": false,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "source_path": null,
+          "extra_columns": null
+        }
+      ],
+      "storyStepCounts": {
+        "1": 3,
+        "2": 3,
+        "3": 3
+      },
+      "storyCoverMap": {
+        "1": {
+          "thumbnail": "/img/1.jpg",
+          "objectId": "obj-1",
+          "imageAvailable": false,
+          "sourceUrl": null
+        },
+        "2": {
+          "thumbnail": "/img/1.jpg",
+          "objectId": "obj-1",
+          "imageAvailable": false,
+          "sourceUrl": null
+        },
+        "3": {
+          "thumbnail": "/img/1.jpg",
+          "objectId": "obj-1",
+          "imageAvailable": false,
+          "sourceUrl": null
+        }
+      },
+      "objects": [
+        {
+          "id": 1,
+          "project_id": 1,
+          "object_id": "obj-1",
+          "title": "Object 4",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/1.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-15T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a1"
+        },
+        {
+          "id": 2,
+          "project_id": 1,
+          "object_id": "obj-2",
+          "title": "Object 3",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/2.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a2"
+        },
+        {
+          "id": 3,
+          "project_id": 1,
+          "object_id": "obj-3",
+          "title": "Object 2",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/3.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a3"
+        },
+        {
+          "id": 4,
+          "project_id": 1,
+          "object_id": "obj-4",
+          "title": "Object 1",
+          "featured": false,
+          "creator": null,
+          "description": null,
+          "source_url": null,
+          "period": null,
+          "year": null,
+          "object_type": null,
+          "subjects": null,
+          "source": null,
+          "credit": null,
+          "thumbnail": "/img/4.jpg",
+          "image_available": false,
+          "missing_from_repo": false,
+          "origin": "repo",
+          "alt_text": null,
+          "dimensions": null,
+          "extra_columns": null,
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "course_project_id": null,
+          "order_key": "a4"
+        }
+      ],
+      "siteBaseUrl": "https://ana.github.io/site"
+    }
+  },
+  "object": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "object": {
+        "id": 1,
+        "project_id": 1,
+        "object_id": "obj-1",
+        "title": "Object 4",
+        "featured": false,
+        "creator": null,
+        "description": null,
+        "source_url": null,
+        "period": null,
+        "year": null,
+        "object_type": null,
+        "subjects": null,
+        "source": null,
+        "credit": null,
+        "thumbnail": "/img/1.jpg",
+        "image_available": false,
+        "missing_from_repo": false,
+        "origin": "repo",
+        "alt_text": null,
+        "dimensions": null,
+        "extra_columns": null,
+        "created_by": null,
+        "last_edited_by": null,
+        "created_by_actor": null,
+        "updated_at": "2026-12-15T09:00:00.000Z",
+        "course_project_id": null,
+        "order_key": "a1"
+      },
+      "sheetHeader": null,
+      "manifestUrl": "https://ana.github.io/site/iiif/objects/obj-1/manifest.json",
+      "infoJsonUrl": "https://ana.github.io/site/iiif/objects/obj-1/info.json",
+      "isExternal": false,
+      "usedInStories": [
+        {
+          "storyTitle": "Story uno",
+          "stepNumber": 1
+        },
+        {
+          "storyTitle": "Story dos",
+          "stepNumber": 1
+        },
+        {
+          "storyTitle": "Story tres",
+          "stepNumber": 1
+        }
+      ],
+      "rename": {
+        "otherIds": [
+          "obj-2",
+          "obj-3",
+          "obj-4"
+        ],
+        "version": "1.8.2",
+        "stepsRewritten": 3,
+        "stepsTakenOver": 0,
+        "takenOverFrom": [],
+        "stepsGained": 0,
+        "stepsKept": 0,
+        "unresolvedStepValues": [],
+        "shared": null
+      },
+      "siteBase": "https://ana.github.io/site",
+      "userRole": "convenor",
+      "currentUserId": 1
+    }
+  },
+  "pages": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "user_id": 1,
+        "github_repo_full_name": "ana/site",
+        "installation_id": 1,
+        "github_pages_url": "https://ana.github.io/site",
+        "onboarding_completed": false,
+        "head_sha": "abc123",
+        "objects_read_sha": null,
+        "legacy_ids_repaired_at": null,
+        "page_files_json": null,
+        "story_files_to_delete_json": null,
+        "published_sha": null,
+        "last_synced_at": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "import_baseline": null,
+        "yjs_generation": null,
+        "yjs_seq": null,
+        "yjs_write": 0,
+        "created_at": "2026-12-01T09:00:00.000Z",
+        "updated_at": "2026-12-01T09:00:00.000Z",
+        "gh_repo_available": null,
+        "gh_remote_head_sha": null,
+        "gh_diverged": null,
+        "gh_diverged_against_sha": null,
+        "gh_checked_at": null,
+        "gh_workflows_write_missing": null,
+        "gh_install_target_type": null,
+        "origin": "imported",
+        "kind": "site",
+        "parent_project_id": null,
+        "authorship_recovered_at": null,
+        "gh_team_checked_at": null
+      },
+      "pages": [
+        {
+          "id": 1,
+          "project_id": 1,
+          "title": "About",
+          "slug": "about",
+          "body": "An authored about page",
+          "frontmatter": null,
+          "frontmatter_source": null,
+          "order": 1,
+          "order_key": "a0",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "created_at": "2026-12-01T09:00:00.000Z",
+          "updated_at": "2026-12-15T09:00:00.000Z"
+        },
+        {
+          "id": 2,
+          "project_id": 1,
+          "title": "Credits",
+          "slug": "credits",
+          "body": "Credits",
+          "frontmatter": null,
+          "frontmatter_source": null,
+          "order": 2,
+          "order_key": "a1",
+          "created_by": null,
+          "last_edited_by": null,
+          "created_by_actor": null,
+          "created_at": "2026-12-01T09:00:00.000Z",
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        }
+      ],
+      "members": [
+        {
+          "userId": 1,
+          "name": "Ana Pérez"
+        },
+        {
+          "userId": 2,
+          "name": "Luis Gómez"
+        }
+      ],
+      "currentUserId": 1,
+      "userRole": "convenor",
+      "landingData": {
+        "project": {
+          "id": 1,
+          "user_id": 1,
+          "github_repo_full_name": "ana/site",
+          "installation_id": 1,
+          "github_pages_url": "https://ana.github.io/site",
+          "onboarding_completed": false,
+          "head_sha": "abc123",
+          "objects_read_sha": null,
+          "legacy_ids_repaired_at": null,
+          "page_files_json": null,
+          "story_files_to_delete_json": null,
+          "published_sha": null,
+          "last_synced_at": null,
+          "last_published_at": "2026-12-10T00:00:00.000Z",
+          "publish_snapshot": null,
+          "import_baseline": null,
+          "yjs_generation": null,
+          "yjs_seq": null,
+          "yjs_write": 0,
+          "created_at": "2026-12-01T09:00:00.000Z",
+          "updated_at": "2026-12-01T09:00:00.000Z",
+          "gh_repo_available": null,
+          "gh_remote_head_sha": null,
+          "gh_diverged": null,
+          "gh_diverged_against_sha": null,
+          "gh_checked_at": null,
+          "gh_workflows_write_missing": null,
+          "gh_install_target_type": null,
+          "origin": "imported",
+          "kind": "site",
+          "parent_project_id": null,
+          "authorship_recovered_at": null,
+          "gh_team_checked_at": null
+        },
+        "config": {
+          "id": 1,
+          "project_id": 1,
+          "title": "Site ana/site",
+          "lang": "en",
+          "baseurl": "/site",
+          "url": "https://ana.github.io",
+          "telar_version": "1.8.2",
+          "theme": "trama",
+          "description": null,
+          "author": null,
+          "email": null,
+          "logo": null,
+          "include_demo_content": true,
+          "google_sheets_enabled": false,
+          "google_sheets_published_url": null,
+          "show_on_homepage": true,
+          "show_story_steps": true,
+          "show_object_credits": true,
+          "browse_and_search": true,
+          "show_link_on_homepage": true,
+          "show_sample_on_homepage": false,
+          "collection_mode": false,
+          "featured_count": 4,
+          "answer_word_limit": null,
+          "skip_stories": false,
+          "story_key": null,
+          "navigation_json": null,
+          "glossary_kinds_json": null,
+          "updated_at": "2026-12-15T09:00:00.000Z"
+        },
+        "landing": {
+          "id": 1,
+          "project_id": 1,
+          "stories_heading": "Stories",
+          "stories_intro": null,
+          "objects_heading": null,
+          "objects_intro": null,
+          "welcome_body": null,
+          "updated_at": "2026-12-01T09:00:00.000Z"
+        },
+        "stories": [
+          {
+            "id": 1,
+            "project_id": 1,
+            "story_id": "uno",
+            "title": "Story uno",
+            "subtitle": null,
+            "byline": null,
+            "order": 1,
+            "order_key": "a0",
+            "private": false,
+            "draft": false,
+            "show_sections": false,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-15T09:00:00.000Z",
+            "source_path": null,
+            "extra_columns": null
+          },
+          {
+            "id": 2,
+            "project_id": 1,
+            "story_id": "dos",
+            "title": "Story dos",
+            "subtitle": null,
+            "byline": null,
+            "order": 2,
+            "order_key": "a1",
+            "private": false,
+            "draft": false,
+            "show_sections": false,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-01T09:00:00.000Z",
+            "source_path": null,
+            "extra_columns": null
+          },
+          {
+            "id": 3,
+            "project_id": 1,
+            "story_id": "tres",
+            "title": "Story tres",
+            "subtitle": null,
+            "byline": null,
+            "order": 3,
+            "order_key": "a2",
+            "private": false,
+            "draft": true,
+            "show_sections": false,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-01T09:00:00.000Z",
+            "source_path": null,
+            "extra_columns": null
+          }
+        ],
+        "storyStepCounts": {
+          "1": 3,
+          "2": 3,
+          "3": 3
+        },
+        "storyCoverMap": {
+          "1": {
+            "thumbnail": "/img/1.jpg",
+            "objectId": "obj-1",
+            "imageAvailable": false,
+            "sourceUrl": null
+          },
+          "2": {
+            "thumbnail": "/img/1.jpg",
+            "objectId": "obj-1",
+            "imageAvailable": false,
+            "sourceUrl": null
+          },
+          "3": {
+            "thumbnail": "/img/1.jpg",
+            "objectId": "obj-1",
+            "imageAvailable": false,
+            "sourceUrl": null
+          }
+        },
+        "objects": [
+          {
+            "id": 1,
+            "project_id": 1,
+            "object_id": "obj-1",
+            "title": "Object 4",
+            "featured": false,
+            "creator": null,
+            "description": null,
+            "source_url": null,
+            "period": null,
+            "year": null,
+            "object_type": null,
+            "subjects": null,
+            "source": null,
+            "credit": null,
+            "thumbnail": "/img/1.jpg",
+            "image_available": false,
+            "missing_from_repo": false,
+            "origin": "repo",
+            "alt_text": null,
+            "dimensions": null,
+            "extra_columns": null,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-15T09:00:00.000Z",
+            "course_project_id": null,
+            "order_key": "a1"
+          },
+          {
+            "id": 2,
+            "project_id": 1,
+            "object_id": "obj-2",
+            "title": "Object 3",
+            "featured": false,
+            "creator": null,
+            "description": null,
+            "source_url": null,
+            "period": null,
+            "year": null,
+            "object_type": null,
+            "subjects": null,
+            "source": null,
+            "credit": null,
+            "thumbnail": "/img/2.jpg",
+            "image_available": false,
+            "missing_from_repo": false,
+            "origin": "repo",
+            "alt_text": null,
+            "dimensions": null,
+            "extra_columns": null,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-01T09:00:00.000Z",
+            "course_project_id": null,
+            "order_key": "a2"
+          },
+          {
+            "id": 3,
+            "project_id": 1,
+            "object_id": "obj-3",
+            "title": "Object 2",
+            "featured": false,
+            "creator": null,
+            "description": null,
+            "source_url": null,
+            "period": null,
+            "year": null,
+            "object_type": null,
+            "subjects": null,
+            "source": null,
+            "credit": null,
+            "thumbnail": "/img/3.jpg",
+            "image_available": false,
+            "missing_from_repo": false,
+            "origin": "repo",
+            "alt_text": null,
+            "dimensions": null,
+            "extra_columns": null,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-01T09:00:00.000Z",
+            "course_project_id": null,
+            "order_key": "a3"
+          },
+          {
+            "id": 4,
+            "project_id": 1,
+            "object_id": "obj-4",
+            "title": "Object 1",
+            "featured": false,
+            "creator": null,
+            "description": null,
+            "source_url": null,
+            "period": null,
+            "year": null,
+            "object_type": null,
+            "subjects": null,
+            "source": null,
+            "credit": null,
+            "thumbnail": "/img/4.jpg",
+            "image_available": false,
+            "missing_from_repo": false,
+            "origin": "repo",
+            "alt_text": null,
+            "dimensions": null,
+            "extra_columns": null,
+            "created_by": null,
+            "last_edited_by": null,
+            "created_by_actor": null,
+            "updated_at": "2026-12-01T09:00:00.000Z",
+            "course_project_id": null,
+            "order_key": "a4"
+          }
+        ],
+        "siteBaseUrl": "https://ana.github.io/site"
+      }
+    }
+  },
+  "publish": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "project": {
+        "id": 1,
+        "head_sha": "abc123",
+        "published_sha": null,
+        "last_published_at": "2026-12-10T00:00:00.000Z",
+        "publish_snapshot": null,
+        "github_repo_full_name": "ana/site",
+        "github_pages_url": "https://ana.github.io/site",
+        "installation_id": 1
+      },
+      "changeSummary": {
+        "isUpToDate": false,
+        "backCompatBootstrap": false,
+        "stories": {
+          "new": [
+            {
+              "story_id": "uno",
+              "title": "Story uno"
+            },
+            {
+              "story_id": "dos",
+              "title": "Story dos"
+            }
+          ],
+          "modified": [],
+          "deleted": []
+        },
+        "objects": {
+          "new": [
+            {
+              "object_id": "obj-1",
+              "title": "Object 4"
+            },
+            {
+              "object_id": "obj-2",
+              "title": "Object 3"
+            },
+            {
+              "object_id": "obj-3",
+              "title": "Object 2"
+            },
+            {
+              "object_id": "obj-4",
+              "title": "Object 1"
+            }
+          ],
+          "modified": [],
+          "deleted": []
+        },
+        "pages": {
+          "new": [
+            {
+              "slug": "about",
+              "title": "About"
+            },
+            {
+              "slug": "credits",
+              "title": "Credits"
+            }
+          ],
+          "modified": [],
+          "deleted": []
+        },
+        "glossary": {
+          "new": [
+            {
+              "term_id": "tejido",
+              "title": "Tejido"
+            },
+            {
+              "term_id": "hilo",
+              "title": "Hilo"
+            }
+          ],
+          "modified": [],
+          "deleted": []
+        },
+        "settings": {
+          "changed": [
+            {
+              "key": "all",
+              "label": "All settings (first publish)"
+            }
+          ]
+        },
+        "landing": {
+          "changed": true
+        },
+        "navigation": {
+          "changed": false
+        },
+        "objectOrder": {
+          "changed": false
+        },
+        "fileChanges": {
+          "addedStoryFiles": [
+            "tres"
+          ],
+          "removedStoryFiles": []
+        }
+      },
+      "snapshotOk": true,
+      "summaryFingerprint": "c5454886b6c938d8f83460b0834af76c614d2c9e1d6553144335631308b14865",
+      "user": {
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      }
+    }
+  },
+  "config": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "hasProject": true,
+      "config": {
+        "id": 1,
+        "project_id": 1,
+        "title": "Site ana/site",
+        "lang": "en",
+        "baseurl": "/site",
+        "url": "https://ana.github.io",
+        "telar_version": "1.8.2",
+        "theme": "trama",
+        "description": null,
+        "author": null,
+        "email": null,
+        "logo": null,
+        "include_demo_content": true,
+        "google_sheets_enabled": false,
+        "google_sheets_published_url": null,
+        "show_on_homepage": true,
+        "show_story_steps": true,
+        "show_object_credits": true,
+        "browse_and_search": true,
+        "show_link_on_homepage": true,
+        "show_sample_on_homepage": false,
+        "collection_mode": false,
+        "featured_count": 4,
+        "answer_word_limit": null,
+        "skip_stories": false,
+        "story_key": null,
+        "navigation_json": null,
+        "glossary_kinds_json": null,
+        "updated_at": "2026-12-15T09:00:00.000Z"
+      },
+      "themes": [],
+      "userRole": "convenor",
+      "course": {
+        "courseName": null
+      }
+    }
+  },
+  "team": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "rows": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "state": "waiting",
+          "error": null,
+          "checkedAt": null,
+          "behind": true
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "state": "waiting",
+          "error": null,
+          "checkedAt": null,
+          "behind": true
+        }
+      ],
+      "invited": [
+        {
+          "state": "invited",
+          "expiresAt": "2027-12-01T00:00:00.000Z"
+        }
+      ],
+      "checkedAt": null,
+      "viewer": {
+        "userId": 1,
+        "convenor": true
+      }
+    }
+  },
+  "upgrade": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": true,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.0",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "status": 302,
+      "location": "/objects"
+    }
+  },
+  "account": {
+    "layout": {
+      "user": {
+        "id": 1,
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "headDiverged": false,
+      "checkFailed": false,
+      "firstPublish": false,
+      "activeProjectId": 1,
+      "siteFromHandoff": false,
+      "needsUpgrade": false,
+      "latestTelarTag": "v1.8.2",
+      "isBelowMinimum": false,
+      "upgradeAwaitsConvenor": false,
+      "releaseUnknown": false,
+      "userRole": "convenor",
+      "presenceColor": "#E47A6F",
+      "pagesUrl": "https://ana.github.io/site",
+      "unpublishedCount": 5,
+      "allProjects": [
+        {
+          "id": 1,
+          "github_repo_full_name": "ana/site",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 1
+        },
+        {
+          "id": 2,
+          "github_repo_full_name": "ana/second",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        },
+        {
+          "id": 3,
+          "github_repo_full_name": "ana/third",
+          "userRole": "convenor",
+          "ownerLogin": "ana",
+          "collaboratorCount": 0
+        }
+      ],
+      "environment": "test",
+      "sidebarMembers": [
+        {
+          "userId": 1,
+          "githubId": 9001,
+          "username": "ana",
+          "role": "convenor",
+          "contributions": {
+            "fields_edited": 4,
+            "sessions": 2,
+            "stories_edited": [
+              "uno"
+            ],
+            "objects_edited": [],
+            "last_active": "2026-12-15T09:00:00.000Z"
+          }
+        },
+        {
+          "userId": 2,
+          "githubId": 9002,
+          "username": "luis",
+          "role": "collaborator",
+          "contributions": null
+        }
+      ],
+      "sidebarPendingInvites": [
+        {
+          "id": 1,
+          "createdBy": 1
+        }
+      ],
+      "sidebarSeats": {
+        "used": 2,
+        "limit": 5
+      },
+      "sidebarIsCourseProject": false,
+      "showCourseTab": false,
+      "needsWelcome": false,
+      "needsReleaseNote": true,
+      "welcomeProject": "",
+      "welcomeConvenor": "",
+      "welcomeAccess": null,
+      "coordinatorName": "Ana Pérez",
+      "repoUnavailable": false,
+      "repoFullName": "ana/site",
+      "siteTelarVersion": "1.8.2",
+      "needsWorkflowsApproval": false,
+      "workflowsApprovalUrl": null,
+      "activeProjectShared": true
+    },
+    "page": {
+      "user": {
+        "github_id": 0,
+        "github_login": "x",
+        "github_name": "X",
+        "github_email": null
+      },
+      "memberSince": null,
+      "currentLocale": "en",
+      "currentPresenceColor": "#E47A6F",
+      "palette": [
+        "#E47A6F",
+        "#6B9FE4",
+        "#6BD4A0",
+        "#D4A06B",
+        "#A06BD4",
+        "#D46BA0"
+      ],
+      "projects": [
+        {
+          "id": 1,
+          "title": "ana/site",
+          "userRole": "convenor",
+          "last_edited_at": "2026-12-15T09:00:00.000Z",
+          "collaborator_count": 1,
+          "courseName": null
+        },
+        {
+          "id": 2,
+          "title": "ana/second",
+          "userRole": "convenor",
+          "last_edited_at": "2026-12-01T09:00:00.000Z",
+          "collaborator_count": 0,
+          "courseName": null
+        },
+        {
+          "id": 3,
+          "title": "ana/third",
+          "userRole": "convenor",
+          "last_edited_at": "2026-12-01T09:00:00.000Z",
+          "collaborator_count": 0,
+          "courseName": null
+        }
+      ],
+      "convenedProjects": [
+        {
+          "id": 1,
+          "title": "ana/site"
+        }
+      ],
+      "soloConvenedCount": 2,
+      "collaboratorCount": 0,
+      "installations": [],
+      "installAppUrl": "https://github.com/apps/undefined/installations/new",
+      "uiLocale": "en",
+      "nowMs": 1797768000000,
+      "removeProjectId": null
+    }
+  }
+}

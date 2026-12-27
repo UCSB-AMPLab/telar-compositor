@@ -19,10 +19,11 @@
  * six-entry palette, prefer a user's consistent choice across their
  * other memberships, and fall back to first-unused for the project.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { eq, and, getTableColumns, inArray, isNull, isNotNull, ne, sql } from "drizzle-orm";
+import { idList } from "~/lib/id-list.server";
 import { getDb } from "~/lib/db.server";
 import { projects, project_members } from "~/db/schema";
 import { isPublishingRole } from "~/lib/publishing-roles";
@@ -76,33 +77,20 @@ export type UserProjectRow = Pick<
 
 /**
  * Get all projects the user has access to (owned + collaborated).
- * Returns the listing columns of each project with the user's role in it.
+ * Returns the listing columns of each project with the user's role in it, in
+ * project id order, in one read.
  */
 export async function getUserProjects(
   db: DbInstance,
   userId: number,
 ): Promise<UserProjectRow[]> {
-  // Fetch all project memberships for this user
-  const memberRows = await db
-    .select({
-      project_id: project_members.project_id,
-      role: project_members.role,
-    })
+  const rows = await db
+    .select({ ...listColumns, userRole: project_members.role })
     .from(project_members)
-    .where(eq(project_members.user_id, userId));
-
-  if (memberRows.length === 0) return [];
-
-  const projectIds = memberRows.map((r) => r.project_id);
-  const projectRows = await db
-    .select(listColumns)
-    .from(projects)
-    .where(inArray(projects.id, projectIds));
-
-  return projectRows.map((p) => {
-    const membership = memberRows.find((m) => m.project_id === p.id);
-    return { ...p, userRole: (membership?.role as Role) ?? "collaborator" };
-  });
+    .innerJoin(projects, eq(project_members.project_id, projects.id))
+    .where(eq(project_members.user_id, userId))
+    .orderBy(projects.id);
+  return rows as UserProjectRow[];
 }
 
 /**
@@ -159,22 +147,13 @@ export function listableProjects<
  *
  * Sort order: descending by `last_edited_at`, nulls last —
  * most-recently-edited first.
+ *
+ * Returns the reads for `base` (the caller's memberships) and the
+ * function that builds the rows from their answers, so a caller can send the
+ * reads in a batch of its own.
  */
-export async function getUserProjectsWithStats(
-  db: DbInstance,
-  userId: number,
-): Promise<
-  Array<
-    UserProjectRow & {
-      last_edited_at: string | null;
-      collaborator_count: number;
-    }
-  >
-> {
-  const base = await getUserProjects(db, userId);
-  if (base.length === 0) return [];
-
-  const projectIds = base.map((p) => p.id);
+export function projectStatsReads(db: DbInstance, userId: number, base: UserProjectRow[]) {
+  const inIds = idList(base.map((p) => p.id));
 
   // collaborator_count: count members per project, excluding the caller AND
   // excluding instructor rows — instructors are staff, not group size (design
@@ -184,7 +163,7 @@ export async function getUserProjectsWithStats(
   // would make a solo student's site look convened-with-collaborators,
   // blocking their own account deletion while remove-member/leave-project
   // refuse to remove the instructor (the exit is tied to the course).
-  const counts = await db
+  const countsQuery = db
     .select({
       project_id: project_members.project_id,
       count: sql<number>`COUNT(*)`,
@@ -192,24 +171,15 @@ export async function getUserProjectsWithStats(
     .from(project_members)
     .where(
       and(
-        inArray(project_members.project_id, projectIds),
+        inArray(project_members.project_id, inIds),
         sql`${project_members.user_id} != ${userId}`,
         ne(project_members.role, "instructor"),
       ),
     )
     .groupBy(project_members.project_id);
 
-  const countByProject = new Map<number, number>(
-    counts.map((c: { project_id: number; count: number }) => [
-      c.project_id,
-      Number(c.count),
-    ]),
-  );
-
   // last_edited_at: UNION ALL across the six entity tables that carry
-  // both `updated_at` and a `project_id` FK. Drizzle `sql` template tag
-  // composed via `sql.join` so the project-id list interpolates safely
-  // (Drizzle parameterises `inArray` placeholders).
+  // both `updated_at` and a `project_id` FK.
   //
   // project_themes deliberately omitted — its row does not carry
   // `updated_at` (themes are static once imported).
@@ -221,11 +191,6 @@ export async function getUserProjectsWithStats(
   //
   // For typical compositor accounts (≤20 projects)
   // the six full scans complete < 50ms.
-  const inIds = sql`(${sql.join(
-    projectIds.map((id) => sql`${id}`),
-    sql`, `,
-  )})`;
-
   const unionSqlA = sql`
     SELECT project_id, MAX(latest) AS last_edited_at FROM (
       SELECT project_id, updated_at AS latest FROM stories       WHERE project_id IN ${inIds}
@@ -248,51 +213,60 @@ export async function getUserProjectsWithStats(
     GROUP BY project_id
   `;
 
-  const [rowsA, rowsB] = await Promise.all([
-    db.all(unionSqlA) as Promise<
-      Array<{ project_id: number; last_edited_at: string | null }>
-    >,
-    db.all(unionSqlB) as Promise<
-      Array<{ project_id: number; last_edited_at: string | null }>
-    >,
-  ]);
-  // Merge: keep the max across both halves per project_id.
-  const editedMap = new Map<number, string | null>();
-  for (const row of [...rowsA, ...rowsB]) {
-    const prev = editedMap.get(row.project_id);
-    if (prev === undefined) {
-      editedMap.set(row.project_id, row.last_edited_at);
-    } else if (
-      row.last_edited_at !== null &&
-      (prev === null || row.last_edited_at.localeCompare(prev) > 0)
-    ) {
-      editedMap.set(row.project_id, row.last_edited_at);
+  const reads = [
+    countsQuery,
+    db.all<{ project_id: number; last_edited_at: string | null }>(unionSqlA),
+    db.all<{ project_id: number; last_edited_at: string | null }>(unionSqlB),
+  ] as const;
+
+  const finish = (
+    counts: Array<{ project_id: number; count: number }>,
+    rowsA: Array<{ project_id: number; last_edited_at: string | null }>,
+    rowsB: Array<{ project_id: number; last_edited_at: string | null }>,
+  ) => {
+    const countByProject = new Map<number, number>(
+      counts.map((c) => [c.project_id, Number(c.count)]),
+    );
+    // Merge: keep the max across both halves per project_id.
+    const editedMap = new Map<number, string | null>();
+    for (const row of [...rowsA, ...rowsB]) {
+      const prev = editedMap.get(row.project_id);
+      if (prev === undefined) {
+        editedMap.set(row.project_id, row.last_edited_at);
+      } else if (
+        row.last_edited_at !== null &&
+        (prev === null || row.last_edited_at.localeCompare(prev) > 0)
+      ) {
+        editedMap.set(row.project_id, row.last_edited_at);
+      }
     }
-  }
-  const editedRows = Array.from(editedMap, ([project_id, last_edited_at]) => ({
-    project_id,
-    last_edited_at,
-  }));
+    const editedRows = Array.from(editedMap, ([project_id, last_edited_at]) => ({
+      project_id,
+      last_edited_at,
+    }));
 
-  const editedByProject = new Map<number, string | null>(
-    editedRows.map((r) => [r.project_id, r.last_edited_at]),
-  );
+    const editedByProject = new Map<number, string | null>(
+      editedRows.map((r) => [r.project_id, r.last_edited_at]),
+    );
 
-  const enriched = base.map((p) => ({
-    ...p,
-    collaborator_count: countByProject.get(p.id) ?? 0,
-    last_edited_at: editedByProject.get(p.id) ?? null,
-  }));
+    const enriched = base.map((p) => ({
+      ...p,
+      collaborator_count: countByProject.get(p.id) ?? 0,
+      last_edited_at: editedByProject.get(p.id) ?? null,
+    }));
 
-  // Sort descending by last_edited_at; nulls last.
-  enriched.sort((a, b) => {
-    if (a.last_edited_at === null && b.last_edited_at === null) return 0;
-    if (a.last_edited_at === null) return 1;
-    if (b.last_edited_at === null) return -1;
-    return b.last_edited_at.localeCompare(a.last_edited_at);
-  });
+    // Sort descending by last_edited_at; nulls last.
+    enriched.sort((a, b) => {
+      if (a.last_edited_at === null && b.last_edited_at === null) return 0;
+      if (a.last_edited_at === null) return 1;
+      if (b.last_edited_at === null) return -1;
+      return b.last_edited_at.localeCompare(a.last_edited_at);
+    });
 
-  return enriched;
+    return enriched;
+  };
+
+  return { reads, finish };
 }
 
 export type ActiveProjectRow = Omit<typeof projects.$inferSelect, "yjs_state">;
@@ -311,13 +285,21 @@ export async function resolveActiveProject(
   userId: number,
   sessionActiveId: number | undefined,
 ): Promise<{ project: ActiveProjectRow; userRole: Role } | null> {
-  const allProjects = await getUserProjects(db, userId);
-  if (allProjects.length === 0) return null;
+  return activeProjectOf(db, await getUserProjects(db, userId), sessionActiveId);
+}
 
-  const active =
-    allProjects.find((p) => p.id === Number(sessionActiveId)) ?? allProjects[0];
-  // The active site's row in full, minus the collaborative document, which
-  // only the collaboration worker reads.
+/**
+ * The active project among `memberships`, the caller's whole membership set:
+ * the one `siteId` names, else the first. The site's row in full, minus the
+ * collaborative document, which only the collaboration worker reads.
+ */
+export async function activeProjectOf(
+  db: DbInstance,
+  memberships: UserProjectRow[],
+  siteId: number | undefined,
+): Promise<{ project: ActiveProjectRow; userRole: Role } | null> {
+  if (memberships.length === 0) return null;
+  const active = memberships.find((p) => p.id === Number(siteId)) ?? memberships[0];
   const { yjs_state: _document, ...activeColumns } = getTableColumns(projects);
   const rows = await db
     .select(activeColumns)
@@ -409,28 +391,27 @@ export async function requireCourseCodeManager(
 }
 
 /**
- * True when `userId` has course staff standing on the course tied to
+ * True when the caller has course staff standing on the course tied to
  * `project` — the same admission rule `requireCourseCodeManager` applies
  * for a `collaborator`-role code: the course is resolved one hop up (the
  * project itself when it is a course, otherwise its `parent_project_id`),
- * and the caller must hold a `convenor` or `instructor` row there. This
- * must stay in step with that function's rule — a course tab shown to
+ * and the caller must hold a `convenor` or `instructor` row there.
+ * `memberships` is the caller's whole membership set (`getUserProjects`).
+ * This must stay in step with that function's rule — a course tab shown to
  * anyone `/course`'s loader would refuse is a link to a 403.
  *
- * Resolves to `false` without a query when `project` names no course (a
- * plain site, or a child with no parent) — callers get "no branch of
- * their own" for that case.
+ * False when `project` names no course (a plain site, or a child with no
+ * parent) — callers get "no branch of their own" for that case.
  */
-export async function hasCourseStanding(
-  db: DbInstance,
+export function hasCourseStanding(
+  memberships: ReadonlyArray<{ id: number; userRole: Role }>,
   project: { id: number; kind: string; parent_project_id: number | null },
-  userId: number,
-): Promise<boolean> {
+): boolean {
   const courseProjectId =
     project.kind === "course" ? project.id : project.parent_project_id;
   if (courseProjectId == null) return false;
 
-  const role = await getUserRole(db, courseProjectId, userId);
+  const role = memberships.find((p) => p.id === courseProjectId)?.userRole;
   return role === "convenor" || role === "instructor";
 }
 
@@ -598,32 +579,4 @@ export async function assignPresenceColor(
     );
 
   return color;
-}
-
-/**
- * Get the presence colour for a project member, lazily assigning one if needed.
- *
- * If the member already has a presence_color in D1, returns it immediately.
- * If not, calls assignPresenceColor to pick and persist one.
- */
-export async function getPresenceColor(
-  db: DbInstance,
-  projectId: number,
-  userId: number,
-): Promise<string> {
-  const rows = await db
-    .select({ presence_color: project_members.presence_color })
-    .from(project_members)
-    .where(
-      and(
-        eq(project_members.project_id, projectId),
-        eq(project_members.user_id, userId),
-      ),
-    )
-    .limit(1);
-
-  const existing = rows[0]?.presence_color;
-  if (existing) return existing;
-
-  return assignPresenceColor(db, projectId, userId);
 }

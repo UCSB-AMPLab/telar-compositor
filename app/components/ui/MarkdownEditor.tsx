@@ -60,7 +60,7 @@
  * In `controlled` mode the editor saves nothing and reports each change
  * through `onChange`; the caller owns the draft and its save.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useRef, useEffect, useState, useCallback } from "react";
@@ -133,6 +133,8 @@ import { toolbarPress } from "~/components/ui/markdown-editor/toolbar-press";
 import { caretAnchor, type PopoverAnchor } from "~/components/ui/markdown-editor/EditorPopover";
 import { FocusScopeContext, useFocusScope } from "~/components/ui/focus-scope";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { awaitsDocument, editorLock, refuseLockedEdits } from "~/components/ui/markdown-editor/refuse-locked-edits";
 import { KeptDraftNotice } from "~/components/ui/markdown-editor/KeptDraftNotice";
 import { useKeptDraft } from "~/components/ui/markdown-editor/use-kept-draft";
 import { isRefusedSave, useReportRefusedSave } from "~/hooks/use-report-refused-save";
@@ -192,6 +194,7 @@ export interface MarkdownEditorProps {
    * When null/undefined, the editor falls back to the standard autosave + history() behaviour.
    */
   yText?: Y.Text | null;
+  readOnly?: boolean; // shows the text and takes no edit
   /** Show toolbar even when the editor is not focused */
   alwaysShowToolbar?: boolean;
   /**
@@ -368,6 +371,7 @@ export function MarkdownEditor({
   transparent = false,
   darkTheme = false,
   yText = null,
+  readOnly = false,
   alwaysShowToolbar = false,
   enableGlossaryLinks = false,
   enableFootnotes,
@@ -408,7 +412,7 @@ export function MarkdownEditor({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLFieldSetElement>(null);
   // A popover whose caret cannot be measured opens under the toolbar.
   const popoverFallback = () => toolbarRef.current ?? wrapperRef.current;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -428,8 +432,9 @@ export function MarkdownEditor({
   const refocusRef = useRef(autoFocus);
   const focusNewView = useFirstViewCaret(placeCaret);
 
-  // Compartment for toggling readOnly during publish lock
+  // The lock compartment, and the lock a newly created view starts with.
   const readOnlyCompartment = useRef(new Compartment());
+  const lockedRef = useRef(editorLock(false, false));
 
   const [isFocused, setIsFocused] = useState(false);
   const { ydoc, provider, isPublishing, undoManager } = useCollaborationContext();
@@ -522,10 +527,9 @@ export function MarkdownEditor({
   // Open link popover at cursor position
   function openLinkPopover() {
     const view = viewRef.current;
-    if (!view) return;
+    if (!view || view.state.facet(awaitsDocument)) return;
     const { from, to } = view.state.selection.main;
-    const selected = view.state.sliceDoc(from, to);
-    setLinkSelectedText(selected);
+    setLinkSelectedText(view.state.sliceDoc(from, to));
 
     setLinkAnchor(caretAnchor(view, from, popoverFallback));
   }
@@ -545,8 +549,7 @@ export function MarkdownEditor({
 
   function handleLinkInsert(url: string) {
     const view = viewRef.current;
-    if (!view) return;
-    insertLink(view, url, linkSelectedText || undefined);
+    if (view) insertLink(view, url, linkSelectedText || undefined);
     closeLinkPopover();
   }
 
@@ -569,8 +572,7 @@ export function MarkdownEditor({
       return;
     }
     const view = viewRef.current;
-    if (!view) return;
-    insertImage(view, url, alt);
+    if (view) insertImage(view, url, alt);
     setImageDialogOpen(false);
   }
 
@@ -643,6 +645,7 @@ export function MarkdownEditor({
         { key: "Mod-i", run: (v: EditorView) => runAndStop(() => insertMarkdownWrap(v, "_")) },
         { key: "Mod-k", run: () => runAndStop(openLinkPopover) },
       ]),
+      refuseLockedEdits,
       markdown(),
       EditorView.lineWrapping,
       livePreviewPlugin,
@@ -717,7 +720,7 @@ export function MarkdownEditor({
   function collaborativeExtensions(shared: Y.Text) {
     return [
       ...commonExtensions(false),
-      readOnlyCompartment.current.of(EditorState.readOnly.of(false)),
+      readOnlyCompartment.current.of(lockedRef.current),
       yCollab(shared, provider?.awareness ?? null, { undoManager: undoManager ?? false }),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
@@ -732,7 +735,7 @@ export function MarkdownEditor({
     return [
       history(),
       ...commonExtensions(true),
-      readOnlyCompartment.current.of(EditorState.readOnly.of(false)),
+      readOnlyCompartment.current.of(lockedRef.current),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) handleContentChange(update.state.doc.toString());
       }),
@@ -802,7 +805,9 @@ export function MarkdownEditor({
     });
   }, [preview]);
 
-  const locked = usePublishLock(viewRef, readOnlyCompartment.current, { isPublishing, binding: yText, lockWhilePublishing });
+  const awaitingDocument = useAwaitingDocument() || readOnly;
+  const locked = usePublishLock(viewRef, readOnlyCompartment.current, { isPublishing, binding: yText, lockWhilePublishing, awaitingDocument });
+  lockedRef.current = editorLock(locked, awaitingDocument);
 
   if (!mounted) {
     return (
@@ -820,7 +825,7 @@ export function MarkdownEditor({
     >
       {/* Toolbar — appears on focus (or always if alwaysShowToolbar) */}
       {(isFocused || alwaysShowToolbar) && (
-        <div ref={toolbarRef} data-editor-toolbar="" className={`flex flex-wrap items-center gap-0.5 px-4 py-1.5 mb-3 border-b bg-black/5 ${transparent ? "mx-0 mt-0 rounded-t-lg border-gray-200/30" : "-mx-6 -mt-6 border-gray-100/30"}`}>
+        <fieldset ref={toolbarRef} disabled={awaitingDocument} data-editor-toolbar="" className={`m-0 min-w-0 flex flex-wrap items-center gap-0.5 px-4 py-1.5 mb-3 border-b bg-black/5 ${transparent ? "mx-0 mt-0 rounded-t-lg border-gray-200/30" : "-mx-6 -mt-6 border-gray-100/30"}`}>
           <ToolbarButton
             icon={Bold}
             tooltip={t("toolbar.bold")}
@@ -916,7 +921,7 @@ export function MarkdownEditor({
               }
             }}
           />
-        </div>
+        </fieldset>
       )}
 
       <FieldGoneNotice field={lostField} />

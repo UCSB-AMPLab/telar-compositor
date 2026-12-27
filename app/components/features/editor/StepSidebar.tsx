@@ -16,11 +16,13 @@
  *
  * "+ Add step" and "Add section title" follow the line.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import type { Announcements, DragEndEvent, UniqueIdentifier } from "@dnd-kit/core";
 import {
@@ -193,6 +195,7 @@ export function StepSidebar({
 }: StepSidebarProps) {
   const { t } = useTranslation("editor");
   const sensors = useSortableSensors();
+  const awaitingDocument = useAwaitingDocument();
   const accessibility = useStepLineAnnouncements(steps);
   // A drag counts as open: dnd-kit's Escape cancels it, and the same press
   // must not also close a layer panel.
@@ -202,7 +205,7 @@ export function StepSidebar({
   function handleDragEnd(event: DragEndEvent) {
     setDragging(false);
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (awaitingDocument || !over || active.id === over.id) return;
     const keys = steps.map((s) => keyFor(s));
     const oldIndex = keys.findIndex((k) => k === active.id);
     const newIndex = keys.findIndex((k) => k === over.id);
@@ -213,6 +216,7 @@ export function StepSidebar({
 
   return (
     <div className="flex flex-col h-full">
+      <DocumentLoadingNote className="px-3 pt-2 text-xs !text-cream/60" />
       <div className="flex-1 overflow-y-auto pt-1.5">
         <TitleCardRow
           storyTitle={storyTitle}
@@ -247,7 +251,8 @@ export function StepSidebar({
                   onClick={() => onStepSelect(stepIndex)}
                   onDelete={() => onDeleteStep(step)}
                   objectsByType={objectsByType}
-                  canDelete={canDeleteStep ? canDeleteStep(step) : true}
+                  canDelete={!awaitingDocument && (canDeleteStep ? canDeleteStep(step) : true)}
+                  reorderDisabled={awaitingDocument}
                   deleteTooltip={deleteTooltip}
                   layers={layersByStep?.[key]}
                   siteLang={siteLang}
@@ -270,14 +275,16 @@ export function StepSidebar({
           <button
             type="button"
             onClick={onAddStep}
-            className="w-full px-4 py-2 font-heading font-semibold text-xs text-charcoal bg-qolle hover:bg-qolle-deep rounded-full transition-colors uppercase tracking-wider"
+            disabled={awaitingDocument}
+            className="w-full px-4 py-2 font-heading font-semibold text-xs text-charcoal bg-qolle hover:bg-qolle-deep rounded-full transition-colors uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t("step.add_step")}
           </button>
           <button
             type="button"
             onClick={onAddSectionCard}
-            className="w-full px-4 py-2 font-heading font-semibold text-xs text-cream bg-transparent border border-gray-600 hover:bg-gray-700 rounded-full transition-colors uppercase tracking-wider"
+            disabled={awaitingDocument}
+            className="w-full px-4 py-2 font-heading font-semibold text-xs text-cream bg-transparent border border-gray-600 hover:bg-gray-700 rounded-full transition-colors uppercase tracking-wider disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t("step.add_section_break")}
           </button>

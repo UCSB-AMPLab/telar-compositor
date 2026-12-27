@@ -19,7 +19,7 @@
  * With the state read and nothing changed, Publish stays on where the checks
  * found headings the site misreads, since a publish is what corrects them.
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -93,27 +93,33 @@ function makeSummary(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const { computeChangeSummary, buildEntityHashes, findEntityMaxUpdatedAt } = vi.hoisted(() => ({
+const { computeChangeSummary, buildEntityHashes, entityHashReads, findEntityMaxUpdatedAt } = vi.hoisted(() => ({
   computeChangeSummary: vi.fn(),
+  // The page's reads are stood in for: `finish` answers the hashes of an empty site.
+  entityHashReads: vi.fn(() => ({ reads: [], finish: () => ({ version: 4 }) })),
   buildEntityHashes: vi.fn(async () => ({ version: 4 })),
   findEntityMaxUpdatedAt: vi.fn(async () => null),
 }));
 vi.mock("~/lib/publish.server", () => ({
-  computeChangeSummary, buildEntityHashes, findEntityMaxUpdatedAt, importBaselineOf: () => null,
+  computeChangeSummary, buildEntityHashes, entityHashReads, findEntityMaxUpdatedAt, importBaselineOf: () => null,
   computeStoryDeletions: vi.fn(), runPrePublishValidation: vi.fn(),
   buildPublishFileSet: vi.fn(), buildConfigManagedFields: vi.fn(),
   buildPageContentHashes: vi.fn(), ENTITY_HASHES_VERSION: 4,
 }));
 
-vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: vi.fn(async () => ({
+vi.mock("~/lib/active-project.server", () => {
+  const resolved = {
     project: {
       id: 7, head_sha: "sha", published_sha: null, last_published_at: null,
       publish_snapshot: null, github_repo_full_name: "owner/repo",
       github_pages_url: "https://owner.github.io/repo", installation_id: 1,
     },
-  })),
-}));
+  };
+  return {
+    resolveActiveProjectFromRequest: vi.fn(async () => resolved),
+    readLoaderSite: vi.fn(async () => ({ memberships: [], active: resolved, handoffSite: undefined })),
+  };
+});
 
 // The loader only reads rows; every chain terminates in an empty array.
 const emptyRows: unknown[] = [];
@@ -127,6 +133,7 @@ function makeChain(): Record<string, unknown> {
 vi.mock("~/lib/db.server", () => ({
   getDb: () => ({
     select: () => makeChain(),
+    batch: async (queries: unknown[]) => Promise.all(queries),
     update: () => ({ set: () => ({ where: async () => {} }) }),
   }),
 }));

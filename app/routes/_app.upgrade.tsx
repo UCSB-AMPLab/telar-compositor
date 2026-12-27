@@ -18,7 +18,7 @@
  * Renders a state machine — review | upgrading | choices | sheets |
  * building | done.
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { data, redirect } from "react-router";
@@ -71,7 +71,7 @@ import {
   siteFileReads,
 } from "~/lib/upgrade-reads.server";
 import { requirePublishingRole } from "~/lib/membership.server";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { useSiteFetcher } from "~/lib/page-site";
 import { isSiteChanged } from "~/components/features/site-status/SiteChangedNotice";
 import { UpgradeReviewAction } from "~/components/features/upgrade/UpgradeReviewAction";
@@ -230,7 +230,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     // No active project — onboarding, not /dashboard (which loops via /objects).
     throw redirect("/onboarding");

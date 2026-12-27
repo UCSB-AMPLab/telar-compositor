@@ -20,7 +20,7 @@
  * `_validation_state`. The skip is NOT widened to `"error"` — those rows
  * already persist today, and this file pins that they continue to.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -40,6 +40,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -117,7 +118,7 @@ function makeDo(d1ObjectIds: Array<{ id: number; object_id: string }>) {
     },
     acceptWebSocket: vi.fn(),
   };
-  const env = { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
+  const env = { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
     env as unknown as Env,

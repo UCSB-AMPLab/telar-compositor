@@ -28,7 +28,7 @@
  * the real one's flush does; the cases the stand-in cannot see run against the
  * real collaboration object and its snapshot.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -263,7 +263,25 @@ describe("both modes hold the objects lease", () => {
   });
 });
 
+/** The ids recorded beside the last publish as those the sheet holds. */
+function sheetIds(): unknown {
+  const row = memory.raw.prepare("SELECT publish_snapshot s FROM projects WHERE id = ?").get(PROJECT_ID) as { s: string };
+  return (JSON.parse(row.s) as { committed_object_ids?: unknown }).committed_object_ids;
+}
+
 describe("deleting from the repository", () => {
+  it("takes the object out of the recorded sheet ids, which a removal from the Compositor alone leaves", async () => {
+    memory.raw.prepare("UPDATE projects SET publish_snapshot = ? WHERE id = ?")
+      .run(JSON.stringify({ committed_object_ids: [OBJECT_ID, "otro"] }), PROJECT_ID);
+    await deleteObject(false);
+    expect(sheetIds()).toEqual([OBJECT_ID, "otro"]);
+    memory.raw.exec(
+      `INSERT INTO objects (id, project_id, object_id, order_key, title, created_by) VALUES (${OBJECT_DB_ID}, ${PROJECT_ID}, '${OBJECT_ID}', 'a00001', 'Plano', ${CONVENOR})`,
+    );
+    expect(await deleteObject(true)).toMatchObject({ ok: true });
+    expect(sheetIds()).toEqual(["otro"]);
+  });
+
   it("writes the remove record before the commit, and removes the object from D1 before answering", async () => {
     const res = await deleteObject(true);
     expect(res).toMatchObject({ ok: true, intent: "delete-object", objectDbId: OBJECT_DB_ID });
@@ -396,6 +414,13 @@ describe("deleting from a repository that holds nothing for the object", () => {
     expect(ingestBodies[0]).toMatchObject({ opId: expect.any(Number) });
     expect(objectRows()).toEqual([]);
     expect(records()).toEqual([]);
+  });
+
+  it("takes the object out of the recorded sheet ids, as after a deletion whose answer was lost", async () => {
+    memory.raw.prepare("UPDATE projects SET publish_snapshot = ? WHERE id = ?")
+      .run(JSON.stringify({ committed_object_ids: [OBJECT_ID, "otro"] }), PROJECT_ID);
+    await deleteObject(true);
+    expect(sheetIds()).toEqual(["otro"]);
   });
 
   it("answers pending and keeps the record when the ingest fails", async () => {

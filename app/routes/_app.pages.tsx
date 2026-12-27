@@ -15,7 +15,7 @@
  * once the user edits it. That lets the user create a new page
  * without immediately committing to a URL.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { asc, eq, and } from "drizzle-orm";
@@ -46,7 +46,7 @@ import type { Route } from "./+types/_app.pages";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
 import { project_pages, project_members, users } from "~/db/schema";
-import { resolveActiveProjectFromRequest, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
+import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import { requireProjectMember } from "~/lib/membership.server";
 import { isSiteChanged } from "~/components/features/site-status/SiteChangedNotice";
 import { useSiteFetcher } from "~/lib/page-site";
@@ -60,6 +60,8 @@ import { SortablePageTab } from "~/components/features/pages/SortablePageTab";
 import { PagesRepoImportEmptyState } from "~/components/features/pages/PagesEmptyState";
 import { DocsLink } from "~/components/ui/DocsLink";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
 import { useStructuralOps } from "~/hooks/use-structural-ops";
 import { useYjsArraySync } from "~/hooks/use-yjs-array-sync";
 import { compareByOrderKey, readOrderKey } from "~/lib/field-order";
@@ -74,7 +76,7 @@ import { navReconcileSignature, reconcileNavPageSlugs } from "~/lib/nav-reconcil
 import { findYMapByIdOrTempId, getYText, reorderNavArray, sanitizeNavArray } from "~/lib/yjs-helpers";
 import { HomepageEditor } from "~/components/features/pages/HomepageEditor";
 import { PagesSidebar, HOME_ROW_KEY, type PagesSidebarRow } from "~/components/features/pages/PagesSidebar";
-import { loadHomepageEditorData } from "~/lib/homepage-editor-data.server";
+import { homepageEditorReads } from "~/lib/homepage-editor-data.server";
 import { answerReadsWhenUnreachable, isUnreachableAnswer } from "~/lib/unreachable-write";
 import { useRetryWhileUnreachable } from "~/lib/use-retry-unreachable";
 
@@ -91,43 +93,42 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const env = context.cloudflare.env as Env;
   const db = getDb(env.DB);
 
-  const resolved = await resolveActiveProjectFromRequest(request, env, user.id);
+  const resolved = (await readLoaderSite(context, request, env, user.id)).active;
   if (!resolved) {
     throw redirect("/dashboard");
   }
   const { project: activeProject, userRole } = resolved;
 
-  const pages = await capturePagesOnLoad(
-    env,
-    user,
-    activeProject,
-    userRole,
-    await db
+  // The pinned Home sidebar row mounts the shared HomepageEditor in the
+  // right pane. Source its data here (same shape as the _app.homepage loader)
+  // so the landing editor is "reused AS-IS in-place" without a separate route.
+  const landing = homepageEditorReads(db, activeProject);
+  const [pageRows, memberRows, ...landingAnswers] = await db.batch([
+    db
       .select()
       .from(project_pages)
       .where(eq(project_pages.project_id, activeProject.id))
       .orderBy(asc(project_pages.order)),
-  );
+    db
+      .select({
+        userId: project_members.user_id,
+        name: users.github_name,
+        login: users.github_login,
+      })
+      .from(project_members)
+      .innerJoin(users, eq(project_members.user_id, users.id))
+      .where(eq(project_members.project_id, activeProject.id)),
+    ...landing.reads,
+  ]);
 
-  const memberRows = await db
-    .select({
-      userId: project_members.user_id,
-      name: users.github_name,
-      login: users.github_login,
-    })
-    .from(project_members)
-    .innerJoin(users, eq(project_members.user_id, users.id))
-    .where(eq(project_members.project_id, activeProject.id));
+  const pages = await capturePagesOnLoad(env, user, activeProject, userRole, pageRows);
 
   const members = memberRows.map((m) => ({
     userId: m.userId,
     name: m.name || m.login,
   }));
 
-  // The pinned Home sidebar row mounts the shared HomepageEditor in the
-  // right pane. Source its data here (same shape as the _app.homepage loader)
-  // so the landing editor is "reused AS-IS in-place" without a separate route.
-  const landingData = await loadHomepageEditorData(db, activeProject);
+  const landingData = landing.finish(...(landingAnswers as Parameters<typeof landing.finish>));
 
   return {
     project: activeProject,
@@ -620,6 +621,9 @@ function ScanNotMadeNote({ failed, onRetry }: { failed: boolean; onRetry: () => 
   );
 }
 
+/** The list is empty until the document arrives, which does not mean the site has no pages. */
+const knownToHaveNoPages = (awaitingDocument: boolean, listed: number) => !awaitingDocument && listed === 0;
+
 export default function PagesPage({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation("pages");
   const { t: tCommon } = useTranslation("common");
@@ -640,6 +644,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   const ops = useStructuralOps(currentUserId, userRole);
   const { showToast } = useToast();
   const bodyFetcher = useFetcher();
+  const awaitingDocument = useAwaitingDocument();
 
   // ------------------------------------------------------------------
   // Repo-page scan + import on empty state.
@@ -691,13 +696,14 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // render WHEN displayPages is empty. Mount-trigger pattern mirrors
   // _app.objects.tsx:1347-1350. Guarded by ref to avoid re-firing.
   // ------------------------------------------------------------------
+  const siteHasNoPages = knownToHaveNoPages(awaitingDocument, displayPages.length);
   useEffect(() => {
     if (repoScanRequestedRef.current) return;
-    if (displayPages.length > 0) return;
+    if (!siteHasNoPages) return;
     repoScanRequestedRef.current = true;
     repoScanFetcher.submit({ intent: "scan-repo-pages" }, { method: "post" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayPages.length]);
+  }, [siteHasNoPages]);
 
   // A scan that failed in transit is asked again while the list is empty, so
   // the import banner appears once the connection returns.
@@ -1207,7 +1213,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
 
   function handleNavDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    if (!over || active.id === over.id || !ydoc) return;
+    if (awaitingDocument || !over || active.id === over.id || !ydoc) return;
 
     // The nav simulator renders `navSimItems` (untitled pages excluded), but
     // indices must resolve against the FULL navigation array. Look the dragged
@@ -1244,7 +1250,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // its full-array index; untitled rows have no entry and bail.
   function handleSidebarDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    if (!over || active.id === over.id || !ydoc) return;
+    if (awaitingDocument || !over || active.id === over.id || !ydoc) return;
 
     const oldFullIdx = sidebarIdToFullIdx.get(String(active.id));
     const newFullIdx = sidebarIdToFullIdx.get(String(over.id));
@@ -1269,13 +1275,13 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   }
 
   function handleCreatePage() {
-    if (useYjs) {
+    if (useYjs && !awaitingDocument) {
       ops!.addPage();
     }
   }
 
   function handleDeleteClick(page: PageItem) {
-    if (!canDeletePage(page)) return;
+    if (awaitingDocument || !canDeletePage(page)) return;
     openDeleteModalFor(page);
   }
 
@@ -1301,7 +1307,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
   // the two-column shell (rather than replacing the whole view) so the pinned
   // Home row stays editable in-place.
   const { pages: scannedPages, warnings: scanWarnings } = scanned(repoScanFetcher.data);
-  const showImportVariant = displayPages.length === 0 && scannedPages.length > 0;
+  const showImportVariant = siteHasNoPages && scannedPages.length > 0;
   // The scan could not be made: an empty list is not the answer.
   const scanFailed = scanCouldNotBeMade(displayPages.length, repoScanFetcher.data);
 
@@ -1397,6 +1403,8 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
         </div>
       </div>
 
+      {!isHomeSelected && <DocumentLoadingNote className="mx-6 mt-4" />}
+
       {/* Two-column shell — left editing sidebar + right editor pane.
           Mirrors the glossary aside+main composition (_app.glossary.tsx:469-535). */}
       <div className="flex h-[calc(100dvh-260px)] mx-6 mt-4 mb-6 bg-white rounded-lg shadow-sm overflow-hidden">
@@ -1410,7 +1418,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
           onDragEnd={handleSidebarDragEnd}
           sensors={sensors}
           isConvenor={isConvenor}
-          canAdd={useYjs}
+          canAdd={useYjs && !awaitingDocument}
         />
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden bg-cream">
@@ -1447,7 +1455,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
                       key={selectedKey}
                       slug={selectedPage.slug}
                       otherPages={otherPages}
-                      canChange={useYjs}
+                      canChange={useYjs && !awaitingDocument}
                       onSlugChange={handleSlugChange}
                     />
                   </div>
@@ -1468,6 +1476,7 @@ export default function PagesPage({ loaderData }: Route.ComponentProps) {
                     intent="autosave-page-body"
                     actionUrl="/pages"
                     yText={pageBodyYText}
+                    readOnly={!!ydoc && !pageBodyYText}
                     className="h-full flex flex-col"
                     transparent
                     alwaysShowToolbar

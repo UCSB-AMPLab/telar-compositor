@@ -10,9 +10,10 @@
  * disconnects on unmount. Offline edits queue automatically via
  * y-websocket's built-in reconnect/backoff behaviour.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { markProviderSynced } from "~/hooks/use-provider-synced";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -432,6 +433,11 @@ export function CollaborationProvider({
       connect: false,
       disableBc: true,
       params: connectionParams,
+    });
+
+    // Remembered for this provider whatever the page mounted at the time.
+    wsProvider.on("sync", (isSynced: boolean) => {
+      if (isSynced) markProviderSynced(wsProvider);
     });
 
     wsProvider.on("status", (event: { status: string }) => {

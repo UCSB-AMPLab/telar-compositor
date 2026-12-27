@@ -14,9 +14,10 @@
  * column's answers, since only the column knows which viewer instance is in
  * front of the author.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Camera, ChevronLeft, ChevronRight, Layers, RotateCcw } from "lucide-react";
@@ -71,6 +72,7 @@ function PageCluster({
   changeButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
   const { t, i18n } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   return (
     <span className="flex flex-wrap items-center gap-x-1 gap-y-1 min-w-0">
       <button
@@ -104,7 +106,8 @@ function PageCluster({
         type="button"
         ref={changeButtonRef}
         onClick={onChange}
-        className="flex items-center gap-1 px-2 py-0.5 rounded text-cream/70 hover:text-cream hover:bg-white/10 transition-colors font-heading text-[11px] uppercase tracking-wider"
+        disabled={awaitingDocument}
+        className="flex items-center gap-1 px-2 py-0.5 rounded disabled:opacity-30 disabled:cursor-default text-cream/70 hover:text-cream hover:bg-white/10 transition-colors font-heading text-[11px] uppercase tracking-wider"
       >
         <Layers className="w-3 h-3" />
         {t("viewer.change_page")}
@@ -143,6 +146,7 @@ export function ViewerBottomBar({
   onReset: () => void;
 }) {
   const { t } = useTranslation("editor");
+  const awaitingDocument = useAwaitingDocument();
   return (
     <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-col gap-1 bg-black/60 rounded font-mono text-xs p-1 @[36rem]:grid @[36rem]:grid-cols-3 @[36rem]:items-center @[36rem]:gap-2 @[36rem]:p-1">
       {/* (a) Coordinates and the page cluster — one region, wrapping within itself */}
@@ -169,7 +173,7 @@ export function ViewerBottomBar({
         <button
           type="button"
           onClick={onCapture}
-          disabled={!captureReady}
+          disabled={!captureReady || awaitingDocument}
           className="flex items-center gap-1.5 px-4 py-2 bg-qolle text-charcoal hover:bg-qolle-deep rounded-full font-heading font-semibold text-xs uppercase tracking-wider transition-colors disabled:opacity-40 disabled:cursor-default @[36rem]:justify-self-center"
         >
           <Camera className="w-3.5 h-3.5" />

@@ -9,7 +9,7 @@
  * Edits made in a browser are made here as the page makes them, on a Y.Text
  * of the map in another copy of the document.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -34,6 +34,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { applyCustomBlob, customFieldsOf } from "~/lib/object-custom-map";
 import { makeObjectYMap } from "~/lib/object-ymap";
 import { markLoaded } from "./helpers/claimed-document";
+import { answerSaveReads } from "./helpers/save-reads";
 import { signInternalMarker } from "../workers/auth";
 
 interface CustomFieldBind {
@@ -76,7 +77,7 @@ function customFieldsDO(restoring = false) {
     },
     acceptWebSocket: vi.fn(),
   };
-  const env = { DB: { prepare: customFieldStatement, batch: async () => [] }, SESSION_SECRET: "s", COLLABORATION: {} };
+  const env = { DB: answerSaveReads({ prepare: customFieldStatement, batch: async () => [] }), SESSION_SECRET: "s", COLLABORATION: {} };
   const instance = new ProjectCollaborationDO(ctx as never, env as never);
   (instance as unknown as { projectId: number }).projectId = 42;
   markLoaded(instance);

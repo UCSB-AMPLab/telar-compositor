@@ -4,7 +4,7 @@
  * the loader must offer the upgrade from the repository's version and write
  * that version to D1.
  *
- * @version v1.5.4-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -29,8 +29,8 @@ vi.mock("~/lib/db.server", () => ({
     }),
   }),
 }));
-vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: async () => ({
+vi.mock("~/lib/active-project.server", () => {
+  const resolved = {
     project: {
       id: 1,
       installation_id: 42,
@@ -38,8 +38,12 @@ vi.mock("~/lib/active-project.server", () => ({
       github_pages_url: "https://student.github.io/my-site",
     },
     userRole: "convenor",
-  }),
-}));
+  };
+  return {
+    resolveActiveProjectFromRequest: async () => resolved,
+    readLoaderSite: async () => ({ memberships: [], active: resolved, handoffSite: undefined }),
+  };
+});
 vi.mock("~/lib/github-app.server", () => ({
   getInstallationToken: async () => "install-token",
   resolveProjectToken: async () => "install-token",

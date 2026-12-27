@@ -14,7 +14,7 @@
  * The component bundles the live-language observer (config.lang → placeholders),
  * the stories-showcase drag-and-drop, and the featured-objects derivation.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,9 @@ import { InlineHtmlEditor } from "~/components/ui/InlineHtmlEditor";
 import { useIiifThumbnail } from "~/lib/use-iiif-thumbnail";
 import { configFrameworkVersion, thumbnailInfoJsonUrl } from "~/lib/object-id";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
-import { reorderByOrderKey } from "~/lib/story-order";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
+import { DocumentLoadingNote } from "~/components/ui/DocumentLoadingNote";
+import { orderedStoryMaps, reorderByOrderKey } from "~/lib/story-order";
 import { getYText } from "~/lib/yjs-helpers";
 import { LANDING_LABELS, V121_FRONTMATTER_DEFAULTS, WELCOME_BODY_LOCALISED } from "~/lib/v130-framework-labels";
 import * as Y from "yjs";
@@ -169,6 +171,7 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
   const navigate = useNavigate();
   const fetcher = useFetcher();
   const { ydoc } = useCollaborationContext();
+  const awaitingDocument = useAwaitingDocument();
 
   // Resolve Y.Text for config fields (title, description) and landing fields
   const configYMap = ydoc?.getMap<unknown>("config") ?? null;
@@ -240,10 +243,46 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
     setItems(loaderStories.map((s) => s.id));
   }, [loaderStories]);
 
+  // The stories in the document's order. Its positions are what
+  // `reorderByOrderKey` takes, and what another tab's move changes. The row id
+  // identifies a story whose Story ID has changed since the page loaded; one
+  // the document added has no row id until a save, and goes by its Story ID.
+  const [documentOrder, setDocumentOrder] = useState<{ id: unknown; storyId: unknown }[] | null>(null);
+  useEffect(() => {
+    if (!ydoc) {
+      setDocumentOrder(null);
+      return;
+    }
+    const array = ydoc.getArray<Y.Map<unknown>>("stories");
+    const recompute = () => setDocumentOrder(orderedStoryMaps(array).map((m) => ({ id: m.get("_id") ?? null, storyId: m.get("story_id") })));
+    recompute();
+    array.observeDeep(recompute);
+    return () => array.unobserveDeep(recompute);
+  }, [ydoc]);
+  const documentPlace = (story: HomepageStoryItem | undefined) => {
+    if (!story || !documentOrder) return -1;
+    const byRow = documentOrder.findIndex((d) => d.id === story.id);
+    return byRow >= 0 ? byRow : documentOrder.findIndex((d) => d.id === null && d.storyId === story.story_id);
+  };
+
   const storyMap: Record<number, HomepageStoryItem> = {};
   for (const s of loaderStories) {
     storyMap[s.id] = s;
   }
+
+  // Once the document has synced its order is shown; a story it does not know
+  // yet follows, in the loader's order.
+  const placeOrLast = (story: HomepageStoryItem) => {
+    const place = documentPlace(story);
+    return place < 0 ? Infinity : place;
+  };
+  const shownIds =
+    !awaitingDocument && documentOrder
+      ? loaderStories
+          .map((story) => ({ id: story.id, place: placeOrLast(story) }))
+          .sort((a, b) => (a.place === b.place ? 0 : a.place - b.place))
+          .map(({ id }) => id)
+      : items;
 
   const sensors = useSortableSensors();
 
@@ -254,31 +293,30 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     setActiveId(null);
-    if (!over || active.id === over.id) return;
+    if (awaitingDocument || !over || active.id === over.id) return;
 
-    const oldIndex = items.indexOf(active.id as number);
-    const newIndex = items.indexOf(over.id as number);
-    const newOrder = arrayMove(items, oldIndex, newIndex);
-
-    setItems(newOrder);
-    // Write the moved story's place into the doc. Without this the next
-    // snapshot rewrites `stories.order` from the document's own ordering and
-    // clobbers the D1 write below back to the old order. The homepage list is
-    // the full stories set ordered by `order`, which is the dense rank of the
-    // document ordering, so these indices are the document's display indices.
+    // The document's ordering is what the next snapshot writes to D1, so the
+    // move goes into the document, by the two stories' places in it. Only a
+    // page with no document at all posts the order to D1.
     if (ydoc) {
+      const oldIndex = documentPlace(storyMap[active.id as number]);
+      const newIndex = documentPlace(storyMap[over.id as number]);
+      if (oldIndex < 0 || newIndex < 0) return;
       ydoc.transact(() => {
         reorderByOrderKey(ydoc.getArray<Y.Map<unknown>>("stories"), oldIndex, newIndex);
       });
+      return;
     }
+    const newOrder = arrayMove(items, items.indexOf(active.id as number), items.indexOf(over.id as number));
+    setItems(newOrder);
     fetcher.submit(
       { intent: "reorder", order: JSON.stringify(newOrder), projectId: String(project.id) },
-      { method: "post" }
+      { method: "post", action: "/homepage" }
     );
   }
 
   const activeStory = activeId ? storyMap[activeId] : null;
-  const sortedStories = items.map((id) => storyMap[id]).filter(Boolean) as HomepageStoryItem[];
+  const sortedStories = shownIds.map((id) => storyMap[id]).filter(Boolean) as HomepageStoryItem[];
 
   const featuredCount = config?.featured_count ?? 4;
   const featuredObjects = projectObjects.filter((o) => o.featured);
@@ -287,6 +325,7 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      <DocumentLoadingNote />
       {/* View live site link */}
       {project.github_pages_url && (
         <a
@@ -426,7 +465,7 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
           >
-            <SortableContext items={items} strategy={rectSortingStrategy}>
+            <SortableContext items={shownIds} strategy={rectSortingStrategy}>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {sortedStories.map((story) => (
                   <SortableStoryCard
@@ -437,6 +476,7 @@ export function HomepageEditor({ data }: { data: HomepageEditorData }) {
                     coverInfo={storyCoverMap[story.id]}
                     siteBaseUrl={siteBaseUrl}
                     frameworkVersion={frameworkVersion}
+                    disabled={awaitingDocument}
                   />
                 ))}
               </div>

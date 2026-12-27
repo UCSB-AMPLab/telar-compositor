@@ -26,7 +26,7 @@
  * no staff list, and no instructor-role code token. The token IS the power
  * to admit staff, so withholding the revoke button would not be enough.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -69,7 +69,7 @@ vi.mock("~/lib/session.server", () => ({
 }));
 
 import { loader, action } from "~/routes/_app.course";
-import { isSuppressedFromProjectLists } from "~/lib/membership.server";
+import { isSuppressedFromProjectLists, requireCourseCodeManager } from "~/lib/membership.server";
 import { listCourseChildren } from "~/lib/course-membership.server";
 
 // ---------------------------------------------------------------------------
@@ -657,22 +657,31 @@ describe("remove-site", () => {
 // ---------------------------------------------------------------------------
 
 describe("the standing check is the shared one", () => {
-  it("is requireCourseCodeManager, asked about a class code", async () => {
+  it("admits the callers requireCourseCodeManager admits for a class code, and no others", async () => {
     const convenor = await seedUser();
     const course = await seedProject(convenor, { kind: "course" });
+    const instructor = await seedUser();
+    const student = await seedUser();
+    const stranger = await seedUser();
+    await addMember(course, instructor, "instructor");
+    await addMember(course, student, "collaborator");
     session.activeProjectId = course;
 
-    const spy = vi.spyOn(
-      await import("~/lib/membership.server"),
-      "requireCourseCodeManager",
-    );
-    await loader(loaderArgs(convenor));
-    expect(spy).toHaveBeenCalledWith(
-      expect.anything(),
-      course,
-      convenor,
-      "collaborator",
-    );
-    spy.mockRestore();
+    for (const caller of [convenor, instructor, student, stranger]) {
+      let admittedByGate = true;
+      try {
+        await requireCourseCodeManager(db as never, course, caller, "collaborator");
+      } catch {
+        admittedByGate = false;
+      }
+      let admittedByLoader = true;
+      try {
+        await loader(loaderArgs(caller));
+      } catch (thrown) {
+        if (!(thrown instanceof Response) || thrown.status !== 403) throw thrown;
+        admittedByLoader = false;
+      }
+      expect(admittedByLoader, `caller ${caller}`).toBe(admittedByGate);
+    }
   });
 });

@@ -6,17 +6,26 @@
  * page whose document slug is empty keeps the slug D1 holds, so publish
  * reads a page at a parking key as having no slug.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 export const PARKED_KEY_PREFIX = "~park-";
 export const PLACEHOLDER_KEY_PREFIX = "~new-";
 
-const HEX = "[0-9a-f]";
-/** SQLite GLOB patterns matching exactly what `isParkingKey` matches. */
-export const PARKED_KEY_GLOB = `${PARKED_KEY_PREFIX}${HEX.repeat(16)}`;
-export const PLACEHOLDER_KEY_GLOB =
-  `${PLACEHOLDER_KEY_PREFIX}${HEX.repeat(8)}-${HEX.repeat(4)}-${HEX.repeat(4)}-${HEX.repeat(4)}-${HEX.repeat(12)}`;
+/**
+ * An SQL condition that holds for exactly the keys `isParkingKey` accepts. D1
+ * takes a GLOB pattern of at most 50 bytes, too few to spell out a class for
+ * each hex digit, so the shape and the digits are tested apart.
+ */
+export function parkingKeySql(column: string): string {
+  const parkedHex = `substr(${column}, ${PARKED_KEY_PREFIX.length + 1})`;
+  const placeholderHex = `replace(substr(${column}, ${PLACEHOLDER_KEY_PREFIX.length + 1}), '-', '')`;
+  const allHex = (digits: string, count: number) => `length(${digits}) = ${count} AND ${digits} NOT GLOB '*[^0-9a-f]*'`;
+  return (
+    `((${column} GLOB '${PARKED_KEY_PREFIX}*' AND ${allHex(parkedHex, 16)}) OR ` +
+    `(${column} GLOB '${PLACEHOLDER_KEY_PREFIX}????????-????-????-????-????????????' AND ${allHex(placeholderHex, 32)}))`
+  );
+}
 
 const PARKED_KEY = /^~park-[0-9a-f]{16}$/;
 const PLACEHOLDER_KEY = /^~new-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

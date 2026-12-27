@@ -29,7 +29,7 @@
  *      same colliding UPDATE. Dedupe settles doc-vs-doc collisions; this one is
  *      doc-vs-D1, which no pass owns.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -50,6 +50,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { markLoaded } from "./helpers/claimed-document";
 import { trackBaseRow } from "./helpers/base-row";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -151,7 +152,7 @@ function makeDo(seed: Seed) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
+    { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);

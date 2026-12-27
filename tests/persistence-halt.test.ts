@@ -28,7 +28,7 @@
  * proves nothing about workerd's storage or D1: that is
  * `tests/workers/persistence-halt.test.ts`.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -85,6 +85,7 @@ vi.mock("cloudflare:workers", () => ({
 import { ProjectCollaborationDO } from "../workers/collaboration";
 import { signInternalMarker } from "../workers/auth";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 import {
   ExactBaseError,
   PersistenceHaltedError,
@@ -896,7 +897,7 @@ function makeDo(
     acceptWebSocket: vi.fn(),
   };
   const env = {
-    DB: dbFake.DB as unknown,
+    DB: answerSaveReads(dbFake.DB) as unknown,
     SESSION_SECRET: TEST_SECRET,
     COLLABORATION: {} as unknown,
   } as unknown as Env;

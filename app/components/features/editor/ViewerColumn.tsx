@@ -42,9 +42,10 @@
  * with its page cluster in `ViewerBottomBar`; what stays here is the media
  * branching, the instance the column holds, and the framing it asks for.
  *
- * @version v1.5.2-beta
+ * @version v1.5.8-beta
  */
 
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { useRef, useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { StageWrite } from "~/hooks/use-stage-write-failure";
@@ -530,6 +531,7 @@ export function ViewerColumn({
     applyPending();
   }, [sourceState, applyPending]);
 
+  const awaitingDocument = useAwaitingDocument();
   const captureReady = captureIsReady(instance, sourceState);
 
   const { page: livePage, count: pageCount } = readyPages(sourceState);
@@ -850,7 +852,7 @@ export function ViewerColumn({
               clipStart={step?.clip_start ? parseFloat(step.clip_start) : undefined}
               clipEnd={step?.clip_end ? parseFloat(step.clip_end) : undefined}
               waveformHeight={boxes.waveform ? Math.round(boxes.waveform.h) : undefined}
-              onClipChange={(start, end) => {
+              onClipChange={awaitingDocument ? undefined : (start, end) => {
                 onCaptureClip?.("clip_start", String(start));
                 onCaptureClip?.("clip_end", String(end));
               }}

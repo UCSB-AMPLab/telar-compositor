@@ -17,7 +17,7 @@
  *
  * Mocking strategy mirrors `tests/config-action-authz.test.ts`.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -34,6 +34,7 @@ vi.mock("~/lib/active-project.server", async () => {
   const resolveActiveProjectFromRequest = vi.fn();
   return {
     resolveActiveProjectFromRequest,
+    readLoaderSite: async () => ({ memberships: [], active: await resolveActiveProjectFromRequest(), handoffSite: undefined }),
     resolvePageProject: vi.fn(
       async (_request: Request, _env: unknown, _userId: number, formData: FormData) => {
         const resolved = await resolveActiveProjectFromRequest();
@@ -75,6 +76,8 @@ vi.mock("~/lib/course-membership.server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/lib/course-membership.server")>();
   return {
     courseDisplayName: actual.courseDisplayName,
+    courseNamesQuery: actual.courseNamesQuery,
+    courseNamesOf: actual.courseNamesOf,
     applyRedemptionSideEffects: vi.fn(),
     detachChildFromCourse: vi.fn(),
   };
@@ -103,9 +106,9 @@ const COURSE_ID = 900;
 
 /**
  * A select chain that answers by shape rather than by call order, so a test
- * that adds a query does not silently re-point an existing one: the joined
- * read is the leave gate, `project_config` is the course's title, and the
- * bare `projects` read is the repo-name fallback behind it.
+ * that adds a query does not silently re-point an existing one: the inner join
+ * is the leave gate, the left join is the course's title and repository, and
+ * `project_config` alone is the site's own settings.
  */
 function makeDbMock() {
   const state = {
@@ -127,6 +130,9 @@ function makeDbMock() {
         joined = true;
         return chain;
       }),
+      leftJoin: vi.fn(() => ({
+        where: vi.fn(async () => [{ id: COURSE_ID, ...state.courseTitle[0], ...state.courseRepo[0] }]),
+      })),
       where: vi.fn(() => ({
         limit: vi.fn(async () => {
           if (joined) return state.parentAndRole;
@@ -141,6 +147,7 @@ function makeDbMock() {
   return {
     state,
     select,
+    batch: vi.fn(async (queries: unknown[]) => Promise.all(queries)),
     update: vi.fn(() => ({
       set: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
     })),

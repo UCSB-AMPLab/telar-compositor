@@ -15,13 +15,14 @@
  * opener. A layer is titled by its title, else its button label, else the
  * default label in the site's language (`panelHeading`), as the panel heads it.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useAwaitingDocument } from "~/hooks/use-document-source";
 import { detectMediaType } from "~/lib/media-type";
 import { panelHeading } from "~/lib/panel-heading";
 import type { MediaType } from "~/lib/media-type";
@@ -50,6 +51,8 @@ interface SortableStepItemProps {
   isLast?: boolean;
   onClick: () => void;
   onDelete: () => void;
+  /** The row stays where it is. */
+  reorderDisabled?: boolean;
   /** Media type keyed by a step's `object` value, for the object the site shows for it. */
   objectsByType?: Record<string, MediaType>;
   /** Stable dnd-kit identifier — defaults to step.id, override with Yjs _temp_id. */
@@ -115,6 +118,8 @@ function RowTitle({ isSection, isActive, title, mediaLabel }: { isSection: boole
 
 function DeleteButton({ canDelete, deleteTooltip, onDelete }: { canDelete: boolean; deleteTooltip?: string; onDelete: () => void }) {
   const { t } = useTranslation("editor");
+  const { t: tCommon } = useTranslation("common");
+  const awaitingDocument = useAwaitingDocument();
   return (
     <button
       type="button"
@@ -124,7 +129,7 @@ function DeleteButton({ canDelete, deleteTooltip, onDelete }: { canDelete: boole
         onDelete();
       }}
       disabled={!canDelete}
-      title={!canDelete ? deleteTooltip : undefined}
+      title={!canDelete ? (awaitingDocument ? tCommon("loading_document") : deleteTooltip) : undefined}
       className={`opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 p-0.5 pointer-coarse:p-2 mr-1 shrink-0 transition-colors ${
         canDelete ? "text-gray-500 hover:text-red-400" : "text-gray-600 cursor-not-allowed"
       }`}
@@ -185,6 +190,7 @@ export function SortableStepItem({
   isLast = false,
   onClick,
   onDelete,
+  reorderDisabled = false,
   objectsByType,
   sortableId,
   canDelete = true,
@@ -199,7 +205,7 @@ export function SortableStepItem({
   const { t } = useTranslation("editor");
   const rowTitle = useRowTitle();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: sortableId ?? step.id });
+    useSortable({ id: sortableId ?? step.id, disabled: reorderDisabled });
 
   const style: React.CSSProperties = {
     ...rowStyle,

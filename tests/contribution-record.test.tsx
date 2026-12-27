@@ -3,7 +3,7 @@
  * The contribution record, pinned to the rules the design states rather than
  * to its rendering.
  *
- * Order belongs to the read model: `getContributionRecord` sorts members by
+ * Order belongs to the read model: `contributionRecordReads` sorts members by
  * display name and `contributions-record.server.test.ts` pins that. What this
  * component owes is narrower and is what the order test here pins — it renders
  * members in the order it is handed and never reorders by value, in the legend
@@ -15,7 +15,7 @@
  * ConnectedSitesCard-open-switch.test.tsx, because the writing legend is only
  * checkable through the value i18next would have interpolated.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi } from "vitest";

@@ -32,9 +32,10 @@
  * Both direct dispatches, the converted markdown and the plain-text fallback,
  * bypass CodeMirror's clipboard input filters, so each runs `cleanText` itself.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
+import { awaitsDocument } from "~/components/ui/markdown-editor/refuse-locked-edits";
 import { EditorView } from "@codemirror/view";
 import type TurndownService from "turndown";
 import { cleanText } from "~/lib/unsafe-text";
@@ -251,6 +252,8 @@ function normaliseQuotesAndDashes(text: string): string {
 export function handleRichPaste(event: ClipboardEvent, view: EditorView): boolean {
   const html = event.clipboardData?.getData("text/html");
   if (!html) return false; // Let CodeMirror handle plain text
+  // The conversion can end after the document arrives, so it is refused here.
+  if (view.state.facet(awaitsDocument)) return true;
 
   const plainFallback = event.clipboardData?.getData("text/plain") ?? "";
   event.preventDefault();

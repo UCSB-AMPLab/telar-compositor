@@ -18,7 +18,7 @@
  *
  * Mocking strategy mirrors `tests/onboarding-unlink-authz.test.ts`.
  *
- * @version v1.5.5-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -46,7 +46,10 @@ function makeDbMock(existingRow: Record<string, unknown> | undefined) {
         where: vi.fn(() =>
           Object.assign(
             Promise.resolve(existingRow ? [existingRow] : ([] as unknown[])),
-            { get: vi.fn(async () => existingRow) },
+            {
+              get: vi.fn(async () => existingRow),
+              limit: vi.fn(async () => (existingRow ? [existingRow] : [])),
+            },
           ),
         ),
       })),

@@ -17,7 +17,7 @@
  * removes them, and collaborators are refused. For those six, and only those
  * six, absent is treated as unreadable.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -44,6 +44,7 @@ import {
 import { parseYaml } from "~/lib/yaml.server";
 import { createMemoryD1, asD1, type MemoryD1 } from "./helpers/d1-memory";
 import { markLoaded } from "./helpers/claimed-document";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
 
@@ -96,7 +97,7 @@ function makeDO(rowProvider: (sql: string) => unknown[]) {
   };
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,
-    { DB, SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
+    { DB: answerSaveReads(DB), SESSION_SECRET: "s", COLLABORATION: {} } as unknown as Env,
   );
   (doInstance as unknown as { projectId: number }).projectId = PROJECT_ID;
   markLoaded(doInstance);
@@ -118,6 +119,15 @@ function setColumns(stmts: Stmt[]): string[] {
     .replace(/ WHERE project_id = \?$/, "")
     .split(", ")
     .map((assignment) => assignment.split(" = ")[0]);
+}
+
+/** What each read of the settings row the save made asked for. */
+function comparedColumns(stmts: Stmt[]): string[][] {
+  return stmts
+    .map((s) => /^SELECT (.+) FROM project_config WHERE project_id = \?$/.exec(s.sql)?.[1])
+    // `answerSaveReads` asks this fake for the row in a statement of its own.
+    .filter((columns): columns is string => columns !== undefined && columns !== "id")
+    .map((columns) => columns.split(", "));
 }
 
 /** The bound value of one column of the config UPDATE. */
@@ -234,15 +244,10 @@ describe("a healthy config writes all twenty-three columns", () => {
     expect(holds()).toEqual([]);
   });
 
-  it("asks D1 for nothing but the row's existence", async () => {
+  it("reads the row once, for the columns it writes and no other", async () => {
     const { stmts } = await snapshotWith(() => {});
 
-    const configSelects = stmts.filter(
-      (s) => /^SELECT/.test(s.sql) && /FROM project_config/.test(s.sql),
-    );
-    expect(configSelects.map((s) => s.sql)).toEqual([
-      "SELECT id FROM project_config WHERE project_id = ?",
-    ]);
+    expect(comparedColumns(stmts)).toEqual([ALL_COLUMNS.filter((c) => c !== "updated_at")]);
   });
 });
 
@@ -300,21 +305,21 @@ describe("a config value the snapshot cannot read drops its column", () => {
     });
   }
 
-  it("makes no D1 read for a column it dropped", async () => {
+  it("never writes a dropped column back from what it read", async () => {
     const { stmts } = await snapshotWith((config) => {
       config.set("url", new Y.Text("https://evil.example.org"));
       config.set("skip_stories", JSON.parse("{}"));
       config.set("navigation", JSON.parse("[]"));
     });
 
-    // The value D1 keeps is the value already in the row: the snapshot never
-    // reads it, so there is no window between a read and the batch.
-    const configSelects = stmts.filter(
-      (s) => /^SELECT/.test(s.sql) && /FROM project_config/.test(s.sql),
-    );
-    expect(configSelects.map((s) => s.sql)).toEqual([
-      "SELECT id FROM project_config WHERE project_id = ?",
-    ]);
+    // The value D1 keeps is the value already in the row: the statement names
+    // neither the column nor what the read returned for it, so there is no
+    // window between the read and the batch.
+    expect(comparedColumns(stmts)).toEqual([ALL_COLUMNS.filter((c) => c !== "updated_at")]);
+    const update = stmts.find((s) => /^UPDATE project_config SET/.test(s.sql))!;
+    for (const column of ["url", "skip_stories", "navigation_json"]) {
+      expect(update.sql).not.toMatch(new RegExp(`\\b${column} =`));
+    }
   });
 
   it("keeps the surviving columns and their binds in the same order", async () => {
@@ -691,7 +696,9 @@ describe("the end-to-end path a planted url actually takes", () => {
     // make: it can fail, and a load that answered a failure by withholding
     // persistence would admit editors while losing their edits to the next
     // wake. Every other read the load makes — the blob-gap `SELECT *`, the
-    // course-mode read, the snapshot's `SELECT id` — is permitted.
+    // course-mode read, and the read every snapshot makes once the document is
+    // open, which fails that one save and not the load — is permitted.
+    let loading = true;
     const selectsConvenorColumns = (sql: string): boolean => {
       const columns = /^SELECT\s+([\s\S]*?)\s+FROM project_config\b/.exec(sql)?.[1];
       return columns !== undefined
@@ -700,7 +707,7 @@ describe("the end-to-end path a planted url actually takes", () => {
     };
     const guarded = {
       prepare: (sql: string) => {
-        if (selectsConvenorColumns(sql)) {
+        if (loading && selectsConvenorColumns(sql)) {
           throw new Error("D1_ERROR: the held columns must not be read");
         }
         return memory.prepare(sql);
@@ -711,6 +718,8 @@ describe("the end-to-end path a planted url actually takes", () => {
 
     const woken = makeLiveDo(guarded);
     await (woken as unknown as { ensureDocLoaded: () => Promise<void> }).ensureDocLoaded();
+
+    loading = false;
 
     // The plant stands, and the document is open on the ordinary terms.
     const wokenDoc = (woken as unknown as { ydoc: Y.Doc }).ydoc;

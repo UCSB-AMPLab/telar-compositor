@@ -43,7 +43,7 @@
  * handler, driven by an origin carrying a socket attachment, so these exercise
  * the wiring end to end rather than seeding the map the snapshot reads.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -66,6 +66,7 @@ import { ProjectCollaborationDO } from "../workers/collaboration";
 import { splitTopLevel } from "./helpers/sql-set-list";
 import { markLoaded } from "./helpers/claimed-document";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { answerSaveReads } from "./helpers/save-reads";
 
 const TEST_PROJECT_ID = 42;
 
@@ -256,7 +257,7 @@ function makeDo(
   opts: { failBatch?: boolean; failRunMatching?: (sql: string, binds: unknown[]) => boolean } = {},
 ) {
   const db = makeRecordingDb(seed, opts);
-  const env = { DB: db.DB as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
+  const env = { DB: answerSaveReads(db.DB) as unknown, SESSION_SECRET: "test", COLLABORATION: {} as unknown };
   const ctx = makeCtx();
   const doInstance = new ProjectCollaborationDO(
     ctx as unknown as DurableObjectState,

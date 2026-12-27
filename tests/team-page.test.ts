@@ -7,11 +7,11 @@
  * migration chain in memory, and the pure function directly for the
  * combinations a row cannot be seeded into.
  *
- * @version v1.5.0-beta
+ * @version v1.5.8-beta
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { drizzle } from "drizzle-orm/d1";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import * as schema from "~/db/schema";
 import { users, projects, project_members, project_invites } from "~/db/schema";
@@ -34,10 +34,16 @@ vi.mock("~/lib/db.server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/lib/db.server")>();
   return { ...actual, getDb: () => db };
 });
+// The site the loaders share: the project under test, and the caller's role on
+// it, which is none for someone outside it.
 vi.mock("~/lib/active-project.server", () => ({
-  resolveActiveProjectFromRequest: async () => {
-    const rows = await db.select().from(projects).where(eq(projects.id, activeProjectId));
-    return { project: rows[0] };
+  readLoaderSite: async (_context: unknown, _request: unknown, _env: unknown, userId: number) => {
+    const [project] = await db.select().from(projects).where(eq(projects.id, activeProjectId));
+    const [member] = await db
+      .select({ role: project_members.role })
+      .from(project_members)
+      .where(and(eq(project_members.project_id, activeProjectId), eq(project_members.user_id, userId)));
+    return { memberships: [], active: member ? { project, userRole: member.role } : null, handoffSite: undefined };
   },
 }));
 
@@ -164,7 +170,7 @@ describe("the team page loader", () => {
     expect((await load(convenor)).checkedAt).toBeNull();
   });
 
-  it("lets a collaborator open the page and refuses someone outside the project", async () => {
+  it("lets a collaborator open the page, and has no site to show someone outside the project", async () => {
     const collaborator = await seedMember(activeProjectId, "collaborator");
     await expect(load(collaborator)).resolves.toMatchObject({ rows: expect.any(Array) });
     const [outsider] = await db
@@ -178,7 +184,7 @@ describe("the team page loader", () => {
         refresh_token_expires_at: "2099-01-01T00:00:00Z",
       })
       .returning({ id: users.id });
-    await expect(load(outsider.id)).rejects.toMatchObject({ status: 403 });
+    await expect(load(outsider.id)).rejects.toMatchObject({ status: 404 });
   });
 });
 
