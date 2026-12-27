@@ -57,6 +57,7 @@ import {
 } from "../workers/collaboration-helpers";
 import { updateAssignment, updateSetColumns } from "./helpers/sql-set-list";
 import { checkD1Bind } from "./helpers/d1-memory";
+import { parkingKeySql } from "~/lib/parking-key";
 import { answerSaveReads } from "./helpers/save-reads";
 
 const PROJECT_ID = 42;
@@ -165,7 +166,7 @@ function makeDb(seed: DbSeed) {
     if (!/^UPDATE project_pages SET/.test(w.sql)) return;
     const id = w.binds[w.binds.length - 1] as number;
     const bound = boundTo(w, "slug") as string;
-    const guarded = /slug = CASE WHEN slug GLOB '~new-/.test(w.sql);
+    const guarded = w.sql.includes(`slug = CASE WHEN ${parkingKeySql("slug")} THEN`);
     const next = guarded && bound === "" ? pageSlugs.get(id) ?? "" : bound;
     for (const [otherId, otherSlug] of pageSlugs) {
       if (otherId !== id && otherSlug === next) {

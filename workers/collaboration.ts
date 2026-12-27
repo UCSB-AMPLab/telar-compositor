@@ -78,7 +78,7 @@ import {
 import type { EditsByPath } from "./collaboration-helpers";
 import { mergeEditingTime, peekTimeCredits, proseFieldNames, seedTimeLedger, settleTimeCredits, settleWords } from "./contribution-metrics";
 import { countWords } from "~/lib/contributions";
-import { isParkingKey, PARKED_KEY_GLOB, PARKED_KEY_PREFIX, PLACEHOLDER_KEY_GLOB, PLACEHOLDER_KEY_PREFIX } from "~/lib/parking-key";
+import { isParkingKey, PARKED_KEY_PREFIX, parkingKeySql, PLACEHOLDER_KEY_PREFIX } from "~/lib/parking-key";
 import { promoteModelledExtras, MODELLED_OBJECT_EXTRA_ALIASES } from "~/lib/extra-columns.server";
 import { OBJECT_FIELD_YDOC_KIND } from "~/lib/column-mapping";
 import type { PromotedExtras } from "~/lib/extra-columns.server";
@@ -1857,7 +1857,7 @@ const OBJECTS_UNIQUE_KEY: UniqueKey = {
  * bind, the empty slug, as `uniqueKeySet` keeps one per column.
  */
 const UNPARKED_BLANK_SLUG_SQL =
-  `CASE WHEN slug GLOB '${PLACEHOLDER_KEY_GLOB}' OR slug GLOB '${PARKED_KEY_GLOB}' THEN ` +
+  `CASE WHEN ${parkingKeySql("slug")} THEN ` +
   "(SELECT CASE WHEN COUNT(held.id) > 0 THEN project_pages.slug ELSE wanted.k END " +
   "FROM (SELECT ? AS k) AS wanted LEFT JOIN project_pages AS held ON held.project_id = project_pages.project_id " +
   "AND held.slug = wanted.k AND held.id <> project_pages.id) ELSE slug END";

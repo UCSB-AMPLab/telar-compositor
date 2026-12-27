@@ -157,6 +157,14 @@ class MemoryStatement {
   }
 
   private checkCount() {
+    // D1 takes a LIKE or GLOB pattern of at most 50 bytes, and refuses a longer
+    // one when a row is compared with it; node:sqlite takes 50,000. Only a
+    // pattern written into the statement is seen here.
+    for (const [, pattern] of this.sql.matchAll(/\b(?:LIKE|GLOB)\s+'((?:[^']|'')*)'/gi)) {
+      if (Buffer.byteLength(pattern) > 50) {
+        throw new Error("D1_ERROR: LIKE or GLOB pattern too complex: SQLITE_ERROR");
+      }
+    }
     // D1 takes at most 100 bound values in a statement; node:sqlite takes more.
     if (this.params.length > 100) {
       throw new Error("D1_ERROR: too many SQL variables: SQLITE_ERROR");
