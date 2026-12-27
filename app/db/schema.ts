@@ -11,11 +11,11 @@
  * snapshot does not write (a story's `source_path`, `extra_columns`, the
  * config's `telar_version`) are written to D1 directly.
  *
- * @version v1.5.6-beta
+ * @version v1.5.8-beta
  */
 
 import { sql } from "drizzle-orm";
-import { sqliteTable, text, integer, real, unique, uniqueIndex, blob } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, unique, uniqueIndex, blob } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 
 /**
@@ -167,7 +167,9 @@ export const project_config = sqliteTable("project_config", {
   // The site's own glossary kinds (JSON array), or null while _config.yml is their source. Migration 0074.
   glossary_kinds_json: text("glossary_kinds_json"),
   updated_at: text("updated_at").$defaultFn(() => new Date().toISOString()),
-});
+}, (table) => [
+  index("project_config_project").on(table.project_id),
+]);
 
 export const objects = sqliteTable("objects", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -352,7 +354,9 @@ export const project_landing = sqliteTable("project_landing", {
   objects_intro: text("objects_intro"),
   welcome_body: text("welcome_body"),
   updated_at: text("updated_at").$defaultFn(() => new Date().toISOString()),
-});
+}, (table) => [
+  index("project_landing_project").on(table.project_id),
+]);
 
 export const project_members = sqliteTable("project_members", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -390,6 +394,7 @@ export const project_members = sqliteTable("project_members", {
   gh_add_owed: integer("gh_add_owed", { mode: "boolean" }).notNull().default(true),
 }, (table) => [
   unique("project_members_unique").on(table.project_id, table.user_id),
+  index("project_members_user").on(table.user_id),
 ]);
 
 // Both legacy single-use invite links (a UUID in a URL) and course join codes
