@@ -9,7 +9,7 @@
  * @version v1.5.8-beta
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "~/components/ui/Button";
@@ -36,10 +36,12 @@ export function InlineConfig({ configFields, projectId, themes, onSaved, classNa
   const isSaving = fetcher.state !== "idle";
   const saveFailed = requestFailed || (!isSaving && fetcher.data?.saved === false);
 
-  // Detect save success and call onSaved
-  if (fetcher.data?.saved && !isSaving) {
-    onSaved();
-  }
+  // Reported from an effect, once per save: onSaved submits a request, and a
+  // request made while rendering starts the next render, which would make it again.
+  const saved = !isSaving && fetcher.data?.saved === true;
+  useEffect(() => {
+    if (saved) onSaved();
+  }, [saved]);
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
