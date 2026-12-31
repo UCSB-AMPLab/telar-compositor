@@ -14,6 +14,10 @@ You can apply to teach with Telar from your account page, and staff codes now gi
 - **Deleted sites** — Until now, when you deleted a site from the Compositor, a copy of its drafts stayed in the system used for real-time editing. That copy is now deleted with the site.
 - **Terms of service and privacy policy** — We now explain what the Compositor stores about your account and your activity, who can see it, and when we can suspend an account. If you have questions about your data, write to us at hello@telar.org.
 
+### Fixes
+
+- **Settings changed as the page opens** — If you changed a switch, a list, or the theme in Site settings just as it appeared, your choice could be undone. Now it stays.
+
 ### Data layer
 
 - New tables for applications, for administrators' actions, and for statistics, and new columns on the users table. If you host your own Compositor, set the first administrator in the database, as the README explains. After this update, you can't go back to an earlier version.

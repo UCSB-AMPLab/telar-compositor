@@ -3,9 +3,11 @@
  *
  * Uses local state for the visual toggle. Optional onChange callback
  * fires immediately on toggle for auto-save integration.
+ *
+ * @version v1.6.0-beta
  */
 
-import { useEffect, useState } from "react";
+import { useValueFromPage } from "~/hooks/use-value-from-page";
 
 interface ToggleFieldProps {
   label: string;
@@ -16,8 +18,7 @@ interface ToggleFieldProps {
 }
 
 export function ToggleField({ label, name, checked: initialChecked, help, onChange }: ToggleFieldProps) {
-  const [checked, setChecked] = useState(initialChecked);
-  useEffect(() => { setChecked(initialChecked); }, [initialChecked]);
+  const [checked, setChecked] = useValueFromPage(initialChecked);
 
   return (
     <div className="mb-4">
