@@ -37,7 +37,7 @@ interface StepConnectProps {
   onSelect: (repo: RepoWithInstallation) => void;
   hasInstallations: boolean;
   githubAppSlug: string;
-  // Whether this session has answered the course password. Passed down
+  // Whether this person may create courses. Passed down
   // rather than read here: the answer is the route loader's, and the form
   // below is the only thing that acts on it.
   courseGateOpen: boolean;

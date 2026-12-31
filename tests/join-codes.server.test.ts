@@ -15,7 +15,7 @@
  * `joined_via_invite_id` and the `used_at` consumed flag are exercised as
  * SQL rather than as assertions about SQL.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -1152,27 +1152,27 @@ describe("redeemAsStaff", () => {
       return rows[0].a;
     }
 
-    it("is granted by a staff redemption, and again by a repeat", async () => {
-      await courseWithStaffCode();
+    it("a staff code leaves course_access at 0 and admits to the course", async () => {
+      const { course } = await courseWithStaffCode();
       const ta = await seedUser();
-      expect(await hasCourseAccess(ta)).toBe(false);
 
-      await redeemAsStaff(db, { token: "STAFFCODE9", userId: ta });
-      expect(await hasCourseAccess(ta)).toBe(true);
+      const outcome = await redeemAsStaff(db, { token: "STAFFCODE9", userId: ta });
+      expect(outcome.state).toBe("ok");
+      expect(await hasCourseAccess(ta)).toBe(false);
+      expect((await memberRow(course, ta))?.role).toBe("instructor");
 
       const again = await redeemAsStaff(db, { token: "STAFFCODE9", userId: ta });
       expect(again.state).toBe("ok");
-      expect(await hasCourseAccess(ta)).toBe(true);
+      expect(await hasCourseAccess(ta)).toBe(false);
     });
 
-    it("is granted when the redeemer already held staff standing", async () => {
+    it("leaves course_access at 0 when the redeemer already held staff standing", async () => {
       const { convenor } = await courseWithStaffCode();
-      expect(await hasCourseAccess(convenor)).toBe(false);
 
       const result = await redeemAsStaff(db, { token: "STAFFCODE9", userId: convenor });
 
       expect(result).toMatchObject({ state: "ok", alreadyStaff: true });
-      expect(await hasCourseAccess(convenor)).toBe(true);
+      expect(await hasCourseAccess(convenor)).toBe(false);
     });
 
     it("is not granted by a class-code redemption", async () => {
@@ -1190,20 +1190,6 @@ describe("redeemAsStaff", () => {
 
       expect(result.state).toBe("ok");
       expect(await hasCourseAccess(student)).toBe(false);
-    });
-
-    it("is not granted by a staff redemption that fails", async () => {
-      const owner = await seedUser();
-      const site = await seedProject(owner);
-      await seedInvite({ projectId: site, token: "STAFFCODE9", conferredRole: "instructor" });
-      const ta = await seedUser();
-
-      const result = await redeemAsStaff(db, { token: "STAFFCODE9", userId: ta });
-      const missing = await redeemAsStaff(db, { token: "NOSUCHCODE", userId: ta });
-
-      expect(result.state).toBe("wrong_kind");
-      expect(missing.state).toBe("not_found");
-      expect(await hasCourseAccess(ta)).toBe(false);
     });
   });
 });

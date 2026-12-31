@@ -63,13 +63,13 @@ vi.mock("~/middleware/auth.server", () => ({
 // Creating a course takes the course password, so the session's answer to
 // it is driven per test. Joining one does not, which is what the code tests
 // below leave locked.
-const gate = vi.hoisted(() => ({ unlocked: false }));
+const gate = vi.hoisted(() => ({ access: false }));
 
 vi.mock("~/lib/session.server", () => ({
   createSessionStorage: vi.fn(() => ({
     getSession: vi.fn(async () => ({
       get: vi.fn((key: string) =>
-        key === "courseGateUnlocked" ? gate.unlocked || undefined : undefined,
+        key === "courseGateUnlocked" ? gate.access || undefined : undefined,
       ),
       set: vi.fn(),
     })),
@@ -174,7 +174,7 @@ function post(fields: Record<string, string>) {
       body: form.toString(),
     }),
     context: {
-      get: vi.fn(() => ({ id: USER_ID, encrypted_access_token: "enc", course_access: gate.unlocked })),
+      get: vi.fn(() => ({ id: USER_ID, encrypted_access_token: "enc", course_access: gate.access })),
       cloudflare: { env: { ENCRYPTION_KEY: "k", SESSION_SECRET: "s", DB: {} } },
     } as never,
     params: {},
@@ -199,7 +199,7 @@ const SIDE_EFFECTS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  gate.unlocked = false;
+  gate.access = false;
   currentDb = makeDbMock();
   vi.mocked(importRepo).mockResolvedValue(IMPORTED as never);
   vi.mocked(applyRedemptionSideEffects).mockResolvedValue(SIDE_EFFECTS as never);
@@ -211,7 +211,7 @@ beforeEach(() => {
 
 describe("onboarding action — the kind choice", () => {
   it("passes kind 'course' through to importRepo", async () => {
-    gate.unlocked = true;
+    gate.access = true;
     await post(importFields({ kind: "course" }));
     expect(vi.mocked(importRepo).mock.calls[0][0]).toMatchObject({ kind: "course" });
   });

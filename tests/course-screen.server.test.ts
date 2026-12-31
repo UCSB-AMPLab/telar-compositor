@@ -5,12 +5,11 @@
  *
  * Four refusals and one reachability claim carry this screen.
  *
- * The refusals are the password (running a course takes it),
+ * The refusals are a convenor without course access (running a
+ * course takes it; staff do not need it),
  * an active project that is not a course, a caller with no standing on the
  * course, and a caller whose standing is only a collaborator row. All four
- * answer 403, and the password is asserted to be answered BEFORE standing
- * is looked up: a caller without it must not learn whether the session's
- * project is a course.
+ * answer 403.
  *
  * The reachability claim is the screen's reason for existing. A
  * co-instructor's child sites are suppressed from every project list,
@@ -26,7 +25,7 @@
  * no staff list, and no instructor-role code token. The token IS the power
  * to admit staff, so withholding the revoke button would not be enough.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -248,8 +247,8 @@ afterEach(() => {
 // The gate
 // ---------------------------------------------------------------------------
 
-describe("the screen is refused to someone without course access", () => {
-  it("answers 403 for a person the flag was never granted to", async () => {
+describe("the screen follows the right to run the course", () => {
+  it("answers 403 for an owner whose course access was removed", async () => {
     const convenor = await seedUser(undefined, false);
     const course = await seedProject(convenor, { kind: "course" });
     session.activeProjectId = course;
@@ -257,21 +256,7 @@ describe("the screen is refused to someone without course access", () => {
     await expect(loader(loaderArgs(convenor, false))).rejects.toMatchObject({ status: 403 });
   });
 
-  it("refuses before standing is looked up", async () => {
-    const convenor = await seedUser(undefined, false);
-    const course = await seedProject(convenor, { kind: "course" });
-    session.activeProjectId = course;
-
-    const spy = vi.spyOn(
-      await import("~/lib/membership.server"),
-      "requireCourseCodeManager",
-    );
-    await expect(loader(loaderArgs(convenor, false))).rejects.toMatchObject({ status: 403 });
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
-  });
-
-  it("refuses the remove-site action too", async () => {
+  it("refuses an owner whose access was removed the remove-site action too", async () => {
     const convenor = await seedUser(undefined, false);
     const course = await seedProject(convenor, { kind: "course" });
     const child = await seedProject(await seedUser(), { parent: course });
@@ -282,6 +267,43 @@ describe("the screen is refused to someone without course access", () => {
     ).rejects.toMatchObject({ status: 403 });
     expect(doCalls).toEqual([]);
     expect(await listCourseChildren(db, course)).toEqual([child]);
+  });
+
+  it("opens the course for staff who hold no course access", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, { kind: "course" });
+    const ta = await seedUser(undefined, false);
+    await addMember(course, ta, "instructor");
+    session.activeProjectId = course;
+
+    const data = (await loader(loaderArgs(ta, false))) as LoaderData;
+    expect(data.role).toBe("instructor");
+  });
+
+  it("lets staff who hold no course access remove a site", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, { kind: "course" });
+    const ta = await seedUser(undefined, false);
+    await addMember(course, ta, "instructor");
+    const child = await seedProject(await seedUser(), { parent: course });
+    session.activeProjectId = course;
+
+    const result = (await action(
+      actionArgs(ta, { intent: "remove-site", projectId: String(child) }, false),
+    )) as { ok: boolean; detached: boolean };
+    expect(result.detached).toBe(true);
+    expect(await listCourseChildren(db, course)).toEqual([]);
+  });
+
+  it("still admits other staff of that course after the owner lost access", async () => {
+    const convenor = await seedUser(undefined, false);
+    const course = await seedProject(convenor, { kind: "course" });
+    const ta = await seedUser(undefined, false);
+    await addMember(course, ta, "instructor");
+    session.activeProjectId = course;
+
+    await expect(loader(loaderArgs(convenor, false))).rejects.toMatchObject({ status: 403 });
+    expect(((await loader(loaderArgs(ta, false))) as LoaderData).role).toBe("instructor");
   });
 });
 

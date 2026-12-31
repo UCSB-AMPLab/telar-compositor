@@ -1,18 +1,18 @@
 /**
- * This file pins what the course password actually covers: running a
+ * This file pins what course access actually covers: creating and running a
  * course, never joining one.
  *
- * Three surfaces are involved. Creating a course project and
- * managing a course's join codes are running it, and are refused without
- * the password. Redeeming a class code is joining, and is the one flow that
- * reaches people who have never seen the app — so it is asserted to work
- * with no password at all, on a session that has answered nothing.
+ * Three surfaces are involved. Creating a course project is refused without
+ * course access, and so is managing a course's join codes as its convenor
+ * (staff run the course without it). Redeeming a class code is joining, and
+ * is the one flow that reaches people who have never seen the app — so it is
+ * asserted to work with no access at all.
  *
  * The refusal is asserted on the server's own answer rather than on
  * anything the form rendered: the loader flag exists so the wizard knows
  * what to offer, and a submission that ignores it must still be refused.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -21,7 +21,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // Mocks — mirrors tests/onboarding-course-join.test.ts
 // ---------------------------------------------------------------------------
 
-const gate = vi.hoisted(() => ({ unlocked: false }));
+const gate = vi.hoisted(() => ({ access: false }));
 
 function makeDbMock() {
   return {
@@ -55,7 +55,7 @@ vi.mock("~/lib/session.server", () => ({
   createSessionStorage: vi.fn(() => ({
     getSession: vi.fn(async () => ({
       get: vi.fn((key: string) =>
-        key === "courseGateUnlocked" ? gate.unlocked || undefined : undefined,
+        key === "courseGateUnlocked" ? gate.access || undefined : undefined,
       ),
       set: vi.fn(),
     })),
@@ -196,7 +196,7 @@ function makeArgs(url: string, fields: Record<string, string>) {
       body: form.toString(),
     }),
     context: {
-      get: vi.fn(() => ({ id: USER_ID, encrypted_access_token: "enc", course_access: gate.unlocked })),
+      get: vi.fn(() => ({ id: USER_ID, encrypted_access_token: "enc", course_access: gate.access })),
       cloudflare: {
         env: { ENCRYPTION_KEY: "k", SESSION_SECRET: "s", DB: {} },
       },
@@ -222,7 +222,7 @@ function importFields(extra: Record<string, string> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  gate.unlocked = false;
+  gate.access = false;
   currentDb = makeDbMock();
   vi.mocked(importRepo).mockResolvedValue(IMPORTED as never);
   vi.mocked(applyRedemptionSideEffects).mockResolvedValue(SIDE_EFFECTS as never);
@@ -240,8 +240,8 @@ describe("creating a course takes the password", () => {
     expect(importRepo).not.toHaveBeenCalled();
   });
 
-  it("admits a course once the session has answered", async () => {
-    gate.unlocked = true;
+  it("admits a course for a person with course access", async () => {
+    gate.access = true;
     await postOnboarding(importFields({ kind: "course" }));
     expect(vi.mocked(importRepo).mock.calls[0][0]).toMatchObject({ kind: "course" });
   });
@@ -256,7 +256,7 @@ describe("creating a course takes the password", () => {
 // Joining a course
 // ---------------------------------------------------------------------------
 
-describe("redeeming a class code takes no password", () => {
+describe("redeeming a class code takes no course access", () => {
   beforeEach(() => {
     vi.mocked(redeemForSite).mockResolvedValue({
       state: "ok",
@@ -271,7 +271,7 @@ describe("redeeming a class code takes no password", () => {
       importFields({ course_code: "ABCDEF2345" }),
     )) as { courseJoin: { state: string; courseProjectId: number } };
 
-    expect(gate.unlocked).toBe(false);
+    expect(gate.access).toBe(false);
     expect(redeemForSite).toHaveBeenCalledWith(currentDb, {
       token: "ABCDEF2345",
       childProjectId: NEW_PROJECT_ID,
@@ -290,17 +290,16 @@ describe("redeeming a class code takes no password", () => {
 // Running a course
 // ---------------------------------------------------------------------------
 
-describe("a course's join codes take the password", () => {
-  it("refuses create-code before it looks up standing", async () => {
+describe("a course's join codes take the right to run the course", () => {
+  it("refuses create-code to a convenor without course access, and issues nothing", async () => {
     await expect(
       postDashboard({ intent: "create-code", projectId: "9", role: "collaborator" }),
     ).rejects.toMatchObject({ status: 403 });
-    expect(requireCourseCodeManager).not.toHaveBeenCalled();
     expect(createCode).not.toHaveBeenCalled();
   });
 
-  it("issues a code once the session has answered", async () => {
-    gate.unlocked = true;
+  it("issues a code for a person with course access", async () => {
+    gate.access = true;
     const result = (await postDashboard({
       intent: "create-code",
       projectId: "9",
@@ -310,11 +309,24 @@ describe("a course's join codes take the password", () => {
     expect(createCode).toHaveBeenCalled();
   });
 
-  it("refuses revoke-code before it reads the code", async () => {
+  it("refuses revoke-code to a convenor without course access", async () => {
     await expect(
       postDashboard({ intent: "revoke-code", projectId: "9", inviteId: "3" }),
     ).rejects.toMatchObject({ status: 403 });
-    expect(requireCourseCodeManager).not.toHaveBeenCalled();
+  });
+
+  it("issues a class code for an instructor who holds no course access", async () => {
+    vi.mocked(requireCourseCodeManager).mockResolvedValueOnce({
+      project: { id: 9, kind: "course" },
+      role: "instructor",
+    } as never);
+    const result = (await postDashboard({
+      intent: "create-code",
+      projectId: "9",
+      role: "collaborator",
+    })) as { ok: boolean };
+    expect(result.ok).toBe(true);
+    expect(createCode).toHaveBeenCalled();
   });
 });
 
@@ -334,7 +346,7 @@ describe("the onboarding loader reports access, and carries no secret to report"
           github_login: "student",
           github_name: "Student",
           github_email: "s@example.com",
-          course_access: gate.unlocked,
+          course_access: gate.access,
         })),
         cloudflare: {
           env: {
@@ -363,7 +375,7 @@ describe("the onboarding loader reports access, and carries no secret to report"
   });
 
   it("returns courseGateOpen true once it has, and still no password", async () => {
-    gate.unlocked = true;
+    gate.access = true;
     const data = (await onboardingLoader(loaderArgs())) as Record<string, unknown>;
     expect(data.courseGateOpen).toBe(true);
     expect(JSON.stringify(data)).not.toContain("seminario");

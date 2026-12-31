@@ -17,7 +17,7 @@
  * `tests/membership-instructor-exit.test.ts` for the helper's own unit
  * coverage).
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -117,7 +117,7 @@ async function addMember(
   });
 }
 
-function post(userId: number, fields: Record<string, string>) {
+function post(userId: number, fields: Record<string, string>, courseAccess = true) {
   // The page-site gate (resolvePageProject) reads siteId; each test sets
   // sessionActiveProjectId to the project it means the session to resolve.
   const form = new URLSearchParams({ siteId: String(sessionActiveProjectId), ...fields });
@@ -139,7 +139,7 @@ function post(userId: number, fields: Record<string, string>) {
       body: form.toString(),
     }),
     context: {
-      get: () => ({ id: userId, encrypted_access_token: "enc" }),
+      get: () => ({ id: userId, encrypted_access_token: "enc", course_access: courseAccess }),
       cloudflare: { env },
     },
     params: {},

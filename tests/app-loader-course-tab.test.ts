@@ -5,18 +5,18 @@
  * The tab must be offered exactly when `/course`'s loader would
  * admit the caller, not merely when they sit on a course or a course's
  * child. `/course` resolves the course one hop up (`parent_project_id`)
- * and calls `requireCourseCodeManager`, which needs `course_access` plus a
- * `convenor` or `instructor` row on the resolved course — a `collaborator`
- * row on a child carries neither. This suite drives the loader the way
+ * and calls `requireCourseCodeManager`, which needs a
+ * `convenor` or `instructor` row on the resolved course, and a convenor also
+ * needs `course_access` — a `collaborator` row on a child carries neither. This suite drives the loader the way
  * `tests/app-loader-instructor-counts.test.ts` does and asserts on
  * `showCourseTab` for each standing the tab must distinguish.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { drizzle } from "drizzle-orm/d1";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import * as schema from "~/db/schema";
 import { users, projects, project_members } from "~/db/schema";
@@ -170,6 +170,45 @@ describe("_app loader — showCourseTab agrees with /course's admission", () => 
 
     const data = (await runLoader(instructor)) as { showCourseTab: boolean };
     expect(data.showCourseTab).toBe(true);
+  });
+
+  it("an instructor without course_access sees the tab", async () => {
+    const convenor = await seedUser(true);
+    const course = await seedProject(convenor, { kind: "course" });
+    const instructor = await seedUser(false);
+    await addMember(course, instructor, "instructor");
+    sessionActiveProjectId = course;
+
+    const data = (await runLoader(instructor)) as { showCourseTab: boolean };
+    expect(data.showCourseTab).toBe(true);
+  });
+
+  it("an instructor without course_access sees the tab from one of the course's sites", async () => {
+    const convenor = await seedUser(true);
+    const course = await seedProject(convenor, { kind: "course" });
+    const instructor = await seedUser(false);
+    await addMember(course, instructor, "instructor");
+    const child = await seedProject(convenor, { parentProjectId: course });
+    await addMember(child, instructor, "instructor");
+    sessionActiveProjectId = child;
+
+    const data = (await runLoader(instructor)) as { showCourseTab: boolean };
+    expect(data.showCourseTab).toBe(true);
+  });
+
+  it("a former staff member has no tab", async () => {
+    const convenor = await seedUser(true);
+    const course = await seedProject(convenor, { kind: "course" });
+    const former = await seedUser(false);
+    const own = await seedProject(former);
+    await addMember(course, former, "instructor");
+    await db
+      .delete(project_members)
+      .where(and(eq(project_members.project_id, course), eq(project_members.user_id, former)));
+    sessionActiveProjectId = own;
+
+    const data = (await runLoader(former)) as { showCourseTab: boolean };
+    expect(data.showCourseTab).toBe(false);
   });
 
   it("a member of a child project with no standing on the course does NOT see the tab", async () => {

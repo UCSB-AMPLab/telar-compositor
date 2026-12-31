@@ -62,7 +62,7 @@ const baseProps = {
   onSelect: vi.fn(),
   onBack: vi.fn(),
   // These tests exercise the course choice, which is only offered to a
-  // session that has answered the course password.
+  // person who may create courses.
   kind: "site" as const,
 };
 

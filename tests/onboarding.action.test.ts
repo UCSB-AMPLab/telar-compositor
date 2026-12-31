@@ -12,7 +12,7 @@
  * `~/routes/onboarding` that each of the three new `if (intent === ...)`
  * branches delegates to.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -327,6 +327,7 @@ describe("unlink project cascade includes member + invite tables", () => {
     const visited: unknown[] = [];
     const db = {
       insert: vi.fn(() => ({ select: vi.fn(() => ({})) })),
+      update: () => ({ set: () => ({ where: () => ({}) }) }),
       delete: vi.fn((table: unknown) => {
         visited.push(table);
         return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: vi.fn(async () => []) })) };
@@ -370,6 +371,7 @@ describe("unlink project cascade includes member + invite tables", () => {
     const visited: unknown[] = [];
     const db = {
       insert: vi.fn(() => ({ select: vi.fn(() => ({})) })),
+      update: () => ({ set: () => ({ where: () => ({}) }) }),
       delete: vi.fn((table: unknown) => {
         visited.push(table);
         return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: vi.fn(async () => []) })) };

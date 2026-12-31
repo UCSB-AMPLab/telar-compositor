@@ -16,7 +16,7 @@
  * is verified against the database. The session's active project is
  * deliberately something else in one test, to pin that.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -38,9 +38,6 @@ vi.mock("~/lib/session.server", () => ({
   createSessionStorage: vi.fn(() => ({
     getSession: vi.fn(async () => ({
       get: vi.fn((key: string) => {
-        // Managing a course's codes takes the course password;
-        // these tests are about standing, so the session has answered it.
-        if (key === "courseGateUnlocked") return true;
         return key === "activeProjectId" ? sessionActiveProjectId : undefined;
       }),
       set: vi.fn(),
@@ -120,7 +117,7 @@ async function invitesFor(projectId: number) {
     .where(eq(project_invites.project_id, projectId));
 }
 
-function post(userId: number, fields: Record<string, string>) {
+function post(userId: number, fields: Record<string, string>, courseAccess = true) {
   // The page-site gate (resolvePageProject) reads siteId; the mocked session
   // names sessionActiveProjectId, so that is the id a non-exempt intent must
   // post to be admitted. create-code/revoke-code/cancel-invite are exempt and
@@ -134,7 +131,7 @@ function post(userId: number, fields: Record<string, string>) {
       body: form.toString(),
     }),
     context: {
-      get: () => ({ id: userId, encrypted_access_token: "enc", course_access: true }),
+      get: () => ({ id: userId, encrypted_access_token: "enc", course_access: courseAccess }),
       cloudflare: { env },
     },
     params: {},
@@ -269,6 +266,83 @@ describe("cancel-invite", () => {
   });
 });
 
+describe("a convenor whose right to run courses was removed", () => {
+  const rows = (projectId: number) =>
+    db.select().from(project_members).where(eq(project_members.project_id, projectId));
+
+  it("cannot remove a member of their course, and the member stays", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+    const member = await seedUser();
+    await addMember(course, member, "instructor");
+    sessionActiveProjectId = course;
+
+    await expectForbidden(post(convenor, { intent: "remove-member", userId: String(member) }, false));
+
+    expect(await rows(course)).toHaveLength(2);
+  });
+
+  it("can still remove a member of their course while the right stands", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+    const member = await seedUser();
+    await addMember(course, member, "instructor");
+    sessionActiveProjectId = course;
+
+    expect(await post(convenor, { intent: "remove-member", userId: String(member) }, true)).toEqual({
+      ok: true,
+      intent: "remove-member",
+    });
+    expect(await rows(course)).toHaveLength(1);
+  });
+
+  it("still removes a collaborator from an ordinary site", async () => {
+    const convenor = await seedUser();
+    const site = await seedProject(convenor);
+    const member = await seedUser();
+    await addMember(site, member, "collaborator");
+    sessionActiveProjectId = site;
+
+    expect(await post(convenor, { intent: "remove-member", userId: String(member) }, false)).toEqual({
+      ok: true,
+      intent: "remove-member",
+    });
+    expect(await rows(site)).toHaveLength(1);
+  });
+
+  it("cannot cancel a code of their course, and the code stays valid", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+    await db.insert(project_invites).values({
+      project_id: course,
+      token: "22222222-2222-4222-8222-222222222222",
+      conferred_role: "collaborator",
+      expires_at: future(),
+    });
+    const code = (await invitesFor(course))[0];
+
+    await expectForbidden(post(convenor, { intent: "cancel-invite", inviteId: String(code.id) }, false));
+
+    expect((await invitesFor(course))[0].revoked_at).toBeNull();
+  });
+
+  it("can cancel a code of their course while the right stands", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+    await db.insert(project_invites).values({
+      project_id: course,
+      token: "33333333-3333-4333-8333-333333333333",
+      conferred_role: "collaborator",
+      expires_at: future(),
+    });
+    const code = (await invitesFor(course))[0];
+
+    await post(convenor, { intent: "cancel-invite", inviteId: String(code.id) }, true);
+
+    expect((await invitesFor(course))[0].revoked_at).not.toBeNull();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // create-code — the course-aware gate
 // ---------------------------------------------------------------------------
@@ -330,6 +404,36 @@ describe("create-code", () => {
 
     expect(result.ok).toBe(true);
     expect((await invitesFor(course))[0].conferred_role).toBe("collaborator");
+  });
+
+  it("lets staff without course access issue a class code", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+    const ta = await seedUser();
+    await addMember(course, ta, "instructor");
+
+    const result = (await post(
+      ta,
+      { intent: "create-code", projectId: String(course), role: "collaborator", expiresAt: TERM_END, label: "" },
+      false,
+    )) as { ok: boolean };
+
+    expect(result.ok).toBe(true);
+    expect(await invitesFor(course)).toHaveLength(1);
+  });
+
+  it("refuses the owner of a course whose access was removed, and mints nothing", async () => {
+    const convenor = await seedUser();
+    const course = await seedProject(convenor, "course");
+
+    await expectForbidden(
+      post(
+        convenor,
+        { intent: "create-code", projectId: String(course), role: "collaborator", expiresAt: TERM_END, label: "" },
+        false,
+      ),
+    );
+    expect(await invitesFor(course)).toHaveLength(0);
   });
 
   it("refuses a course instructor an instructor-role code", async () => {
@@ -481,6 +585,32 @@ describe("revoke-code", () => {
     const rows = await invitesFor(course);
     expect(rows).toHaveLength(2);
     expect(rows.find((r) => r.id === classCode.id)!.revoked_at).not.toBeNull();
+  });
+
+  it("lets staff without course access revoke a class code", async () => {
+    const { course, ta, classCode } = await seedCourseWithCodes();
+
+    const result = await post(
+      ta,
+      { intent: "revoke-code", projectId: String(course), inviteId: String(classCode.id) },
+      false,
+    );
+
+    expect(result).toEqual({ ok: true, intent: "revoke-code" });
+  });
+
+  it("refuses the owner whose access was removed a revocation", async () => {
+    const { convenor, course, classCode } = await seedCourseWithCodes();
+
+    await expectForbidden(
+      post(
+        convenor,
+        { intent: "revoke-code", projectId: String(course), inviteId: String(classCode.id) },
+        false,
+      ),
+    );
+    const rows = await invitesFor(course);
+    expect(rows.find((r) => r.id === classCode.id)!.revoked_at).toBeNull();
   });
 
   it("refuses an instructor the staff code", async () => {
