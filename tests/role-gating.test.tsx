@@ -12,7 +12,7 @@
  * the `/objects` denied toast and empty-state hint, and the assertions that
  * the server gates stay in place.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";
@@ -229,7 +229,7 @@ describe("server gates remain intact (security)", () => {
     // count — they were requireProjectMember guards, not requireOwner.
     expect(guards.length).toBe(7);
     // cancel-invite is gated on the invite row's own site.
-    expect(dashboardSrc).toContain("await requireOwner(db, invite.project_id, userId);");
+    expect(dashboardSrc).toContain("await requireOwner(db, invite.project_id, user.id);");
     // The gate helpers come from membership.server and nowhere else. The
     // course-aware code gate sits alongside requireOwner rather than
     // replacing it: the intents above are single-project operations

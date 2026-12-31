@@ -9,7 +9,7 @@
  * completed only when the sheet read at the caller's head is evidence that it
  * did, and dropped once it is older than the longest a lease is held.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -153,6 +153,7 @@ describe("migration 0060 and the project cascades", () => {
       String((table as Record<symbol, unknown>)[Symbol.for("drizzle:Name")]);
     const fake = {
       insert: () => ({ select: () => ({}) }),
+      update: () => ({ set: () => ({ where: () => ({}) }) }),
       delete: (table: unknown) => {
         visited.push(nameOf(table));
         return { where: () => Object.assign(Promise.resolve(undefined), { returning: async () => [] }) };

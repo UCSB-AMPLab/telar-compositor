@@ -8,7 +8,7 @@
  * completes. Every member can open it. A convenor adds, reissues and
  * withdraws on other rows; a member accepts their own invitation.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 import { useEffect } from "react";
 import { useFetcher, useRevalidator } from "react-router";
@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import type { Route } from "./+types/_app.team";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
+import { requireOwnerRunsCourse } from "~/lib/course-gate.server";
 import { getUserRole, requireOwner } from "~/lib/membership.server";
 import { readLoaderSite, resolveActiveProjectFromRequest } from "~/lib/active-project.server";
 import { teamRosterReads } from "~/lib/team-roster.server";
@@ -64,6 +65,7 @@ export async function action({ request, context }: Route.ActionArgs): Promise<Te
   }
   if (!CONVENOR_INTENTS.includes(intent)) throw new Response("Bad Request", { status: 400 });
   await requireOwner(db, active.project.id, user.id);
+  requireOwnerRunsCourse(user, active.project.kind);
   return runConvenorTeamAction(env, db, active.project, intent as ConvenorIntent, Number(form.get("userId")));
 }
 

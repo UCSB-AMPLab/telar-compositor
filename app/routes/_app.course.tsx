@@ -15,10 +15,8 @@
  * the account card for anyone holding only an `instructor` row on it,
  * so for a co-instructor this screen is where the
  * children are reachable at all. The site name is the click-through: it
- * posts `switch-project`, which admits a child by id and takes no course
- * password — the suppression is a listing concern and nothing
- * more, and a password on that door would shut the convenience it calls a
- * convenience.
+ * posts `switch-project`, which admits a child by id: the suppression
+ * is a listing concern and nothing more.
  *
  * The course is the session's active project, never a form field. That is
  * the opposite of the child, which arrives from the form and is verified
@@ -27,11 +25,11 @@
  *
  * `create-code` and `revoke-code` post to /dashboard rather than to this
  * route. They are the app's existing course-code intents, gated there by
- * the course password and `requireCourseCodeManager`; a second
+ * the right to run the course and `requireCourseCodeManager`; a second
  * implementation here would be a second gate to keep in step with the
  * first.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { useState } from "react";
@@ -49,7 +47,7 @@ import {
   project_invites,
   users,
 } from "~/db/schema";
-import { requireCourseAccess } from "~/lib/course-gate.server";
+import { requireCourseRunning } from "~/lib/course-gate.server";
 import { hasCourseStanding, requireCourseCodeManager } from "~/lib/membership.server";
 import { readLoaderSite, resolvePageProject, siteChangedAnswer } from "~/lib/active-project.server";
 import type { LoaderSite } from "~/lib/active-project.server";
@@ -168,9 +166,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   if (!user) throw new Response("Unauthorized", { status: 401 });
 
   const env = context.cloudflare.env as Env;
-  requireCourseAccess(user);
   const db = getDb(env.DB);
   const { course, role } = await courseStaffOf(db, await readLoaderSite(context, request, env, user.id));
+  requireCourseRunning(user, role);
   const isConvenor = role === "convenor";
 
   // Everything else the screen shows is read in one round trip. The children
@@ -318,18 +316,18 @@ export async function action({ request, context }: Route.ActionArgs) {
     return { ok: false, intent: "unknown", error: "unknown_intent" };
   }
 
-  // Removing a site is course management, so it takes the password and
-  // staff standing on the course — the same gate the screen itself takes,
-  // answered again because an action is reachable without the loader.
+  // Removing a site is course management, so it takes staff standing on the
+  // course that may run it — the same gate the screen itself takes, answered
+  // again because an action is reachable without the loader.
   // The page's site is compared with the session's active project before
   // the walk up to the course, since the page can show a child of it.
-  requireCourseAccess(user);
   const page = await resolvePageProject(request, env, user.id, formData);
   if (page.kind === "site_changed") {
     return siteChangedAnswer("remove-site", page.currentSiteName);
   }
   if (page.kind === "no_project") throw new Response("Forbidden", { status: 403 });
-  const { db, course } = await requireCourseStaffFrom(getDb(env.DB), page.project, user.id);
+  const { db, course, role } = await requireCourseStaffFrom(getDb(env.DB), page.project, user.id);
+  requireCourseRunning(user, role);
 
   // `FormData` entries are `string | File`, and a hostile client can post
   // either. The value is narrowed by type test and judged as a number:

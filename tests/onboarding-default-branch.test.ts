@@ -8,7 +8,7 @@
  * repository can change between the message and the click. `import` itself
  * never changes a branch.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -61,7 +61,7 @@ import { TELAR_CONFIG, installRepoFake, repoFake, writes, type GitHubRepoFake } 
 
 const IMPORTED = { ...refusedImportResult({}), valid: true, projectId: 7 } as ImportResult;
 
-function post(fields: Record<string, string>) {
+function post(fields: Record<string, string>, ctx?: { waitUntil(promise: Promise<unknown>): void }) {
   const form = new URLSearchParams(fields);
   return action({
     request: new Request("https://compositor.telar.org/onboarding", {
@@ -71,7 +71,7 @@ function post(fields: Record<string, string>) {
     }),
     context: {
       get: vi.fn(() => ({ id: 3, encrypted_access_token: "enc", course_access: false })),
-      cloudflare: { env: { ENCRYPTION_KEY: "k", SESSION_SECRET: "s", DB: {} } },
+      cloudflare: { env: { ENCRYPTION_KEY: "k", SESSION_SECRET: "s", DB: {} }, ctx },
     } as never,
     params: {},
   } as never) as Promise<unknown>;
@@ -108,6 +108,15 @@ describe("onboarding action — fix_default_branch", () => {
       repoFullName: "owner/repo",
       userId: 3,
     });
+  });
+
+  it("hands the import the request's waitUntil, so that the author does not wait for the statistics", async () => {
+    const waitUntil = vi.fn();
+    await post({ intent: "fix_default_branch", ...FIELDS }, { waitUntil });
+
+    const later = Promise.resolve();
+    vi.mocked(importRepo).mock.calls[0][0].waitUntil?.(later);
+    expect(waitUntil).toHaveBeenCalledWith(later);
   });
 
   it("decides from GitHub, not from the case the form names", async () => {

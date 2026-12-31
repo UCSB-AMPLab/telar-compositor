@@ -11,7 +11,7 @@
  * An earlier release introduced a nested `preferences` object. The helpers
  * traverse the namespace recursively so EN-only nested keys cannot slip in.
  *
- * @version v1.2.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect } from "vitest";
@@ -76,5 +76,24 @@ describe("account namespace parity", () => {
       const esTokens = extractPlaceholders(esValue);
       expect(esTokens, `es.account.${key} placeholders`).toEqual(enTokens);
     }
+  });
+});
+
+describe("what an applicant is told about the answer", () => {
+  const sentences = [en.teach.waiting, en.apply.waiting_intro];
+
+  it("says where the answer appears and that the team may also write, and does not promise a reply by email", () => {
+    for (const sentence of sentences) {
+      expect(sentence).not.toMatch(/We will reply/);
+      expect(sentence).toMatch(/answer will appear/);
+      expect(sentence).toMatch(/may also write to \{\{email\}\}/);
+      expect(sentence).toContain("{{date}}");
+    }
+  });
+
+  it("names the section as the page does", () => {
+    expect(en.apply.waiting_intro).toContain(`${en.page_title} page`);
+    expect(en.apply.waiting_intro).toContain(en.teach.heading);
+    expect(en.teach.waiting).toMatch(/this section/);
   });
 });

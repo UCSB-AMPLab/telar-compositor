@@ -11,7 +11,7 @@
  * snapshot does not write (a story's `source_path`, `extra_columns`, the
  * config's `telar_version`) are written to D1 directly.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { sql } from "drizzle-orm";
@@ -47,6 +47,18 @@ export const users = sqliteTable("users", {
   // Set when the account was deleted: the row is then a tombstone that keeps
   // the person's name on their work and nothing else (migration 0057).
   deleted_at: text("deleted_at"),
+  // Set while the person is an administrator of this deployment (migration
+  // 0078). The one who has no `admin_added_by` is the superadmin.
+  admin_since: text("admin_since"),
+  admin_added_by: integer("admin_added_by").references((): AnySQLiteColumn => users.id),
+  // Set while an administrator has suspended the account (migration 0082): the
+  // person may not sign in or edit. The reason is for administrators only.
+  suspended_at: text("suspended_at"),
+  suspended_by: integer("suspended_by").references((): AnySQLiteColumn => users.id),
+  suspension_reason: text("suspension_reason"),
+  // When the account was last suspended or restored: a session cookie made
+  // before it is refused.
+  sessions_from: text("sessions_from"),
 });
 
 export const projects = sqliteTable("projects", {
@@ -519,6 +531,8 @@ export const activity_log = sqliteTable("activity_log", {
   // it so. The default fills it on every insert through the ORM, and a raw
   // insert that omitted it would be rejected by the database.
   created_at: text("created_at").notNull().$defaultFn(() => new Date().toISOString()),
+  // Whether the entry is in `stat_days` (migration 0079).
+  counted: integer("counted", { mode: "boolean" }).notNull().default(false),
 });
 
 // Per-user redemption rate limiter: one self-resetting row, counting failed
@@ -575,4 +589,79 @@ export const repo_access_withdrawals = sqliteTable("repo_access_withdrawals", {
   created_at: text("created_at").notNull(),
   // The person's GitHub account id when the membership ended (migration 0068).
   github_id: integer("github_id"),
+});
+
+// What administrators have done. Append-only by trigger (migration 0078), but
+// for the clearing of `request_ref` when an account is deleted.
+// `request_ref` ties the entries of one change in another service, or names the
+// telar.org request that an `access_given` entry was for.
+export const admin_actions = sqliteTable("admin_actions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  administrator_id: integer("administrator_id").notNull().references(() => users.id),
+  action: text("action").notNull(),
+  subject_type: text("subject_type").notNull(),
+  subject_ref: text("subject_ref").notNull(),
+  outcome: text("outcome", { enum: ["requested", "done", "failed"] }).notNull().default("done"),
+  request_ref: text("request_ref"),
+  created_at: text("created_at").notNull(),
+}, (table) => [
+  index("admin_actions_subject").on(table.subject_type, table.subject_ref, table.id),
+]);
+
+// Permanent counts for each person, site and UTC day (migration 0079). The
+// references are text with no foreign key, so a deletion keeps the counts.
+export const stat_days = sqliteTable("stat_days", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  day: text("day").notNull(),
+  person_ref: text("person_ref").notNull(),
+  site_ref: text("site_ref").notNull(),
+  items_edited: integer("items_edited").notNull().default(0),
+  items_added: integer("items_added").notNull().default(0),
+  publishes: integer("publishes").notNull().default(0),
+  syncs: integer("syncs").notNull().default(0),
+  recovered: integer("recovered", { mode: "boolean" }).notNull().default(false),
+}, (table) => [
+  uniqueIndex("stat_days_unique").on(table.day, table.person_ref, table.site_ref, table.recovered),
+  index("stat_days_person").on(table.person_ref, table.day),
+  index("stat_days_site").on(table.site_ref, table.day),
+]);
+
+export const stat_events = sqliteTable("stat_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  day: text("day").notNull(),
+  kind: text("kind").notNull(),
+  ref: text("ref").notNull(),
+}, (table) => [
+  index("stat_events_kind_day").on(table.kind, table.day),
+  index("stat_events_ref").on(table.ref),
+]);
+
+// Applications for instructor access (migration 0080). One waiting row per
+// person, held by a partial unique index.
+export const instructor_applications = sqliteTable("instructor_applications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  user_id: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  email: text("email").notNull(),
+  institution: text("institution"),
+  plan: text("plan").notNull(),
+  starts: text("starts"),
+  language: text("language").notNull(),
+  status: text("status", { enum: ["waiting", "approved", "declined", "withdrawn"] }).notNull().default("waiting"),
+  note: text("note"),
+  decided_by: integer("decided_by").references(() => users.id),
+  decided_at: text("decided_at"),
+  created_at: text("created_at").notNull(),
+}, (table) => [
+  uniqueIndex("instructor_applications_one_waiting").on(table.user_id).where(sql`status = 'waiting'`),
+  index("instructor_applications_status").on(table.status, table.created_at),
+]);
+
+// One row for each hour of load (migration 0081).
+export const stat_load_hours = sqliteTable("stat_load_hours", {
+  hour: text("hour").primaryKey(),
+  most_editing: integer("most_editing").notNull().default(0),
+  refused: integer("refused").notNull().default(0),
+  failed_publishes: integer("failed_publishes").notNull().default(0),
+  save_ms: integer("save_ms"),
 });

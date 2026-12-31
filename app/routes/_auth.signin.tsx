@@ -6,16 +6,18 @@
  * Split layout: pattern left panel + branded sign-in right panel.
  * Loader redirects to `/dashboard` if a session already exists.
  * Action generates CSRF state, stores it in a cookie, and redirects
- * to the GitHub authorise URL.
+ * to the GitHub authorise URL. The `reason` in the address explains why a
+ * person was sent here; a suspended one is told where to write.
  *
- * @version v1.3.0-beta
+ * @version v1.6.0-beta
  */
 
 import { redirect, Form, useNavigation, useSearchParams } from "react-router";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Github, AlertCircle } from "lucide-react";
 import type { Route } from "./+types/_auth.signin";
 import { createSessionStorage, createStateCookieStorage } from "~/lib/session.server";
+import { safeReturnTo } from "~/lib/return-to";
 import { Footer } from "~/components/layout/Footer";
 import { LanguageToggle } from "~/components/ui/LanguageToggle";
 
@@ -44,8 +46,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   // Store a post-OAuth returnTo destination if present in the query string.
   // The callback handler reads this and redirects accordingly.
   const url = new URL(request.url);
-  const returnTo = url.searchParams.get("returnTo");
-  if (returnTo && returnTo.startsWith("/") && !returnTo.includes("//")) {
+  const returnTo = safeReturnTo(url.searchParams.get("returnTo"));
+  if (returnTo) {
     stateSession.set("returnTo", returnTo);
   }
 
@@ -65,10 +67,14 @@ export async function action({ request, context }: Route.ActionArgs) {
   });
 }
 
+/** Where questions about an account go; both addresses reach the same inbox. */
+const ACCOUNT_CONTACT = { en: "hello@telar.org", es: "hola@telar.org" };
+
 export default function SignIn() {
   const { t, i18n } = useTranslation("auth");
   const [searchParams] = useSearchParams();
-  const termsHref = i18n.language?.startsWith("es") ? "/terminos.html" : "/terms.html";
+  const language = i18n.language?.startsWith("es") ? "es" : "en";
+  const termsHref = language === "es" ? "/terminos.html" : "/terms.html";
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
   const reason = searchParams.get("reason");
@@ -130,6 +136,7 @@ export default function SignIn() {
                   primary action surfaces. */}
               {(reason === "session_expired" ||
                 reason === "account_deleted" ||
+                reason === "suspended" ||
                 errorParam) && (
                 <div className="mb-6 flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded text-sm text-amber-800">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -138,7 +145,13 @@ export default function SignIn() {
                       ? t("signin.session_expired")
                       : reason === "account_deleted"
                         ? t("signin.account_deleted")
-                        : t("signin.error")}
+                        : reason === "suspended"
+                          ? <Trans
+                              t={t}
+                              i18nKey="signin.suspended"
+                              components={{ contact: <a href={`mailto:${ACCOUNT_CONTACT[language]}`} className="font-semibold underline" /> }}
+                            />
+                          : t("signin.error")}
                   </span>
                 </div>
               )}

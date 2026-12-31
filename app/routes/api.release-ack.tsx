@@ -7,10 +7,10 @@
  * `userId` (same pattern as `api.welcome-ack.tsx`) — resource routes do not sit
  * under the layout's authMiddleware.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { liveAccount } from "~/lib/account-tombstone.server";
+import { sessionStanding, usableAccount } from "~/lib/account-state.server";
 import { eq } from "drizzle-orm";
 import type { Route } from "./+types/api.release-ack";
 import { getDb } from "~/lib/db.server";
@@ -26,10 +26,11 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (!userId) return { ok: false };
 
   const db = getDb(env.DB);
+  if ((await sessionStanding(db, Number(userId), session.get("createdAt"))) !== "usable") return { ok: false };
   await db
     .update(users)
     .set({ last_seen_release: CURRENT_RELEASE.id })
-    .where(liveAccount(Number(userId)));
+    .where(usableAccount(Number(userId)));
 
   return { ok: true };
 }

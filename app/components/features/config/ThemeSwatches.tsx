@@ -3,10 +3,12 @@
  *
  * Shows swatches for each available Telar theme (from the repo's
  * _data/themes/ folder). Selected theme gets a anil ring.
+ *
+ * @version v1.6.0-beta
  */
 
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useValueFromPage } from "~/hooks/use-value-from-page";
 
 export interface ThemeOption {
   theme_id: string;
@@ -23,8 +25,7 @@ interface ThemeSwatchesProps {
 
 export function ThemeSwatches({ name, value: initialValue, themes, onChange }: ThemeSwatchesProps) {
   const { t } = useTranslation(["config", "common"]);
-  const [selected, setSelected] = useState(initialValue || themes[0]?.theme_id || "");
-  useEffect(() => { setSelected(initialValue || themes[0]?.theme_id || ""); }, [initialValue, themes]);
+  const [selected, setSelected] = useValueFromPage(initialValue || themes[0]?.theme_id || "");
 
   if (themes.length === 0) {
     return (

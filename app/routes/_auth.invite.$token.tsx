@@ -18,6 +18,11 @@
  *   already_member  — valid token but user is already a project member
  *   ready           — valid token, user is signed in and not yet a member
  *
+ * A session that names a suspended account is ended in both, and the person is
+ * sent to the sign-in page, which says why. One made before the account was
+ * last suspended, or that names a deleted account, is ended too, and the
+ * person signs in again and comes back to the invitation.
+ *
  * action: membership is checked before the redemption is recorded — a
  * single-use invite must not be spent on someone who already holds a seat.
  * The consumed flag is `used_at`, never `used_by`: the latter is
@@ -31,10 +36,10 @@
  *
  * Component: centred card on cream background (provided by _auth layout).
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { liveAccount } from "~/lib/account-tombstone.server";
+import { SUSPENDED_SIGN_IN, sessionStanding } from "~/lib/account-state.server";
 import { INVITE_REFUSAL_KEYS } from "~/lib/invite-refusal";
 import { forgetSite, rememberSite } from "~/lib/tab-site";
 import { useEffect, useRef } from "react";
@@ -56,6 +61,10 @@ import { eq, and, isNull, gt, or } from "drizzle-orm";
 export const handle = { i18n: ["common", "team"] };
 
 type RefusalState = keyof typeof INVITE_REFUSAL_KEYS;
+
+/** Where a person goes whose session is not usable here. */
+const refusedAddress = (standing: "suspended" | "ended", token: string) =>
+  standing === "suspended" ? SUSPENDED_SIGN_IN : `/signin?returnTo=${encodeURIComponent(`/invite/${token}`)}`;
 
 // ---------------------------------------------------------------------------
 // Loader
@@ -132,6 +141,14 @@ export async function loader({ request, params, context }: Route.LoaderArgs) {
     };
   }
 
+  // This route sits outside the authenticated layout, so it asks for itself.
+  const standing = await sessionStanding(db, userId, session.get("createdAt"));
+  if (standing !== "usable") {
+    throw redirect(refusedAddress(standing, token), {
+      headers: { "Set-Cookie": await sessionStorage.destroySession(session) },
+    });
+  }
+
   // Check whether the user is already a member of this project
   const memberRows = await db
     .select({ id: project_members.id })
@@ -181,10 +198,11 @@ export async function action({ request, params, context }: Route.ActionArgs) {
   // This route sits outside the authenticated layout, so the session's user is
   // read here: a cookie left open after its account was deleted names a
   // tombstone, which signs in again rather than joining anything. Migration
-  // 0057 refuses the membership regardless.
-  const live = await db.select({ id: users.id }).from(users).where(liveAccount(userId));
-  if (live.length === 0) {
-    throw redirect(`/signin?returnTo=${encodeURIComponent(`/invite/${token}`)}`, {
+  // 0057 refuses the membership regardless. A suspended account, and a session
+  // made before the last suspension, are refused here alone.
+  const standing = await sessionStanding(db, userId, session.get("createdAt"));
+  if (standing !== "usable") {
+    throw redirect(refusedAddress(standing, token), {
       headers: { "Set-Cookie": await sessionStorage.destroySession(session) },
     });
   }
@@ -266,7 +284,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
       .update(project_invites)
       .set({ used_by: null, used_at: null })
       .where(and(eq(project_invites.id, invite.id), eq(project_invites.used_by, userId)));
-    const stillLive = await db.select({ id: users.id }).from(users).where(liveAccount(userId));
+    const stillLive = await db.select({ id: users.id }).from(users).where(and(eq(users.id, userId), isNull(users.deleted_at)));
     if (stillLive.length > 0) throw error;
     throw redirect(`/signin?returnTo=${encodeURIComponent(`/invite/${token}`)}`, {
       headers: { "Set-Cookie": await sessionStorage.destroySession(session) },

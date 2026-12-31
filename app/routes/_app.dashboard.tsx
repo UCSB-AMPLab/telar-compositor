@@ -18,8 +18,8 @@
  *   intent here these name their target project in the form rather than
  *   taking the session's active one: a course's staff manage its codes
  *   from wherever they are, and the id is verified against D1 by the gate.
- *   Both are course management and take the course password on top of
- *   staff standing; `switch-project` below does not, and must not — it is
+ *   Both are course management and take the right to run the course on
+ *   top of staff standing; `switch-project` below does not, and must not — it is
  *   the door a suppressed child site is still reached through.
  * - compute-full-sync-diff, apply-full-sync — the review of the changes
  *   made on GitHub, in the dialog the app layout mounts
@@ -32,7 +32,7 @@
  * a component on any route module that client-side navigations target,
  * so it stays (see the note above it).
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { eq, and, isNull } from "drizzle-orm";
@@ -41,7 +41,7 @@ import { answerReadsClientAction } from "~/lib/unreachable-write";
 import type { Route } from "./+types/_app.dashboard";
 import { userContext } from "~/middleware/auth.server";
 import { getDb } from "~/lib/db.server";
-import { stories, project_config, project_members, project_invites, users } from "~/db/schema";
+import { stories, project_config, project_members, project_invites, projects, users } from "~/db/schema";
 import { createSessionStorage } from "~/lib/session.server";
 import { decrypt } from "~/lib/crypto.server";
 import { getFileAtRef, getRepoHead } from "~/lib/github.server";
@@ -84,7 +84,7 @@ import {
   STORY_CANONICAL_SCOPE,
 } from "~/lib/import.server";
 import { commitFilesToRepo } from "~/lib/commit.server";
-import { requireCourseAccess } from "~/lib/course-gate.server";
+import { requireCourseRunning, requireOwnerRunsCourse } from "~/lib/course-gate.server";
 
 export const handle = { i18n: ["common", "dashboard", "team", "upgrade", "sync", "config"] };
 
@@ -104,15 +104,17 @@ export async function loader() {
  * references this row, and a cancelled invite stays standing as the admission
  * record of anyone it already let in.
  */
-async function cancelInvite(db: ReturnType<typeof getDb>, userId: number, inviteId: number) {
+async function cancelInvite(db: ReturnType<typeof getDb>, user: Parameters<typeof requireOwnerRunsCourse>[0] & { id: number }, inviteId: number) {
   if (!inviteId) return { ok: false, intent: "cancel-invite", error: "missing_invite_id" };
   const [invite] = await db
-    .select({ project_id: project_invites.project_id })
+    .select({ project_id: project_invites.project_id, kind: projects.kind })
     .from(project_invites)
+    .innerJoin(projects, eq(projects.id, project_invites.project_id))
     .where(eq(project_invites.id, inviteId))
     .limit(1);
   if (!invite) return { ok: true, intent: "cancel-invite" };
-  await requireOwner(db, invite.project_id, userId);
+  await requireOwner(db, invite.project_id, user.id);
+  requireOwnerRunsCourse(user, invite.kind);
   await db
     .update(project_invites)
     .set({ revoked_at: new Date().toISOString() })
@@ -281,14 +283,9 @@ export async function action({ request, context }: Route.ActionArgs) {
     }
 
     case "cancel-invite":
-      return cancelInvite(db, user.id, Number(formData.get("inviteId")));
+      return cancelInvite(db, user, Number(formData.get("inviteId")));
 
     case "create-code": {
-      // Issuing a code is running a course, which takes the course password.
-      // Answered before the caller's standing is looked up, so
-      // a gate-less caller learns nothing about the project it names.
-      requireCourseAccess(user);
-
       // The target is a course, which is not necessarily the session's
       // active project — an instructor issues codes for the course they
       // name. It arrives from the form and is verified against D1 by the
@@ -300,7 +297,10 @@ export async function action({ request, context }: Route.ActionArgs) {
       const role =
         formData.get("role") === "instructor" ? "instructor" : "collaborator";
 
-      await requireCourseCodeManager(db, projectId, user.id, role);
+      // Issuing a code is running a course: standing on it, and then the
+      // right to run it. Both refusals are the same bare 403.
+      const manager = await requireCourseCodeManager(db, projectId, user.id, role);
+      requireCourseRunning(user, manager.role);
 
       // Codes carry the caller's expiry — a class code lives a term, or
       // never expires at all; the legacy 48-hour window belongs to invite
@@ -329,10 +329,6 @@ export async function action({ request, context }: Route.ActionArgs) {
     }
 
     case "revoke-code": {
-      // Revoking is course management like issuing, and takes the same
-      // password.
-      requireCourseAccess(user);
-
       const projectId = Number(formData.get("projectId"));
       const inviteId = Number(formData.get("inviteId"));
       if (!projectId || !inviteId) {
@@ -347,6 +343,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         user.id,
         "collaborator",
       );
+      requireCourseRunning(user, role);
 
       const codeRows = await db
         .select({ conferred_role: project_invites.conferred_role })
@@ -392,6 +389,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       const activeProject = resolved.project;
 
       await requireOwner(db, activeProject.id, user.id);
+      requireOwnerRunsCourse(user, activeProject.kind);
 
       // Cannot remove the owner
       const targetRole = await db

@@ -15,10 +15,10 @@
  * failures are caught and logged; the cookie + redirect still
  * happen so the UI never split-brains on cookie vs D1.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { liveAccount } from "~/lib/account-tombstone.server";
+import { sessionStanding, usableAccount } from "~/lib/account-state.server";
 import { redirect } from "react-router";
 import { eq } from "drizzle-orm";
 import type { Route } from "./+types/api.locale";
@@ -54,10 +54,12 @@ export async function action({ request, context }: Route.ActionArgs) {
     const userId = session.get("userId") as number | undefined;
     if (userId) {
       const db = getDb(env.DB);
-      await db
-        .update(users)
-        .set({ ui_locale: locale })
-        .where(liveAccount(Number(userId)));
+      if ((await sessionStanding(db, Number(userId), session.get("createdAt"))) === "usable") {
+        await db
+          .update(users)
+          .set({ ui_locale: locale })
+          .where(usableAccount(Number(userId)));
+      }
     }
   } catch (err) {
     console.error("[api.locale] D1 write failed:", err);

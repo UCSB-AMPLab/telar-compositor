@@ -43,6 +43,7 @@ vi.mock("~/lib/db.server", () => ({
 }));
 
 vi.mock("../workers/auth", () => ({
+  isSessionCurrent: () => true,
   isSessionLifetimeValid: () => true,
 }));
 

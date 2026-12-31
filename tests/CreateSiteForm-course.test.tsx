@@ -10,7 +10,7 @@
  * that intent provisions the GitHub repo, and a course's settings are a D1
  * write at import, not a commit.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -62,7 +62,7 @@ const baseProps = {
   onSelect: vi.fn(),
   onBack: vi.fn(),
   // These tests exercise the course choice, which is only offered to a
-  // session that has answered the course password.
+  // person who may create courses.
   kind: "site" as const,
 };
 

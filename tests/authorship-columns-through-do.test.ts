@@ -43,7 +43,7 @@
  * handler, driven by an origin carrying a socket attachment, so these exercise
  * the wiring end to end rather than seeding the map the snapshot reads.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -237,6 +237,7 @@ function makeCtx() {
   const alarms: number[] = [];
   return {
     getWebSockets: () => [],
+    waitUntil: () => {},
     blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
     storage: {
       getAlarm: async () => (alarms.length ? alarms[alarms.length - 1] : null),

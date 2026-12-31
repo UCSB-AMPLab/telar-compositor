@@ -13,11 +13,11 @@
  * vendored in this repo's `node_modules`, and pulling one in for a single
  * test is more than this is worth.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
@@ -105,7 +105,7 @@ interface WranglerConfig {
   vars?: unknown;
   d1_databases?: Array<{ binding?: string; database_name?: string }>;
   durable_objects?: { bindings?: Array<{ name?: string; class_name?: string }> };
-  migrations?: Array<{ tag?: string; new_classes?: string[] }>;
+  migrations?: Array<{ tag?: string; new_classes?: string[]; new_sqlite_classes?: string[] }>;
   version_metadata?: { binding?: string };
 }
 
@@ -121,18 +121,13 @@ describe("tests/workers/wrangler.jsonc", () => {
     expect(testConfig.compatibility_flags).toEqual(rootConfig.compatibility_flags);
   });
 
-  it("matches the root config's Durable Object binding and class", () => {
-    const rootBinding = rootConfig.durable_objects?.bindings?.[0];
-    const testBinding = testConfig.durable_objects?.bindings?.[0];
-    expect(testBinding?.name).toBe(rootBinding?.name);
-    expect(testBinding?.class_name).toBe(rootBinding?.class_name);
+  it("matches the root config's Durable Object bindings and classes", () => {
+    expect(rootConfig.durable_objects?.bindings).toHaveLength(2);
+    expect(testConfig.durable_objects).toEqual(rootConfig.durable_objects);
   });
 
-  it("matches the root config's migration tag and declared classes", () => {
-    const rootMigration = rootConfig.migrations?.[0];
-    const testMigration = testConfig.migrations?.[0];
-    expect(testMigration?.tag).toBe(rootMigration?.tag);
-    expect(testMigration?.new_classes).toEqual(rootMigration?.new_classes);
+  it("matches the root config's migrations", () => {
+    expect(testConfig.migrations).toEqual(rootConfig.migrations);
   });
 
   it("matches the root config's D1 binding name", () => {
@@ -153,5 +148,15 @@ describe("tests/workers/wrangler.jsonc", () => {
     // The one var the workers project needs: the object's staging-only
     // controls are unreachable under any other environment.
     expect(testConfig.vars).toEqual({ ENVIRONMENT: "staging" });
+  });
+});
+
+// The staging file is not part of every checkout of this code.
+const stagingPath = resolve(repoRoot, "wrangler.staging.jsonc");
+describe.skipIf(!existsSync(stagingPath))("wrangler.staging.jsonc", () => {
+  it("declares the same Durable Objects and migrations as the root config", () => {
+    const staging = readJsonc(stagingPath) as WranglerConfig;
+    expect(staging.durable_objects).toEqual(rootConfig.durable_objects);
+    expect(staging.migrations).toEqual(rootConfig.migrations);
   });
 });

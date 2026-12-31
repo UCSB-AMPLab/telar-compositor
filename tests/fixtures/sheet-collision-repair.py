@@ -333,9 +333,9 @@ def main():
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     captured = []
 
-    def record(lang, key, *args, status=v180_sheets.ChangeStatus.APPLIED):
+    def record(lang, key, *args, status=v180_sheets.ChangeStatus.APPLIED, **rest):
         captured.append([key, [str(a) for a in args], status.name.lower()])
-        return original(lang, key, *args, status=status)
+        return original(lang, key, *args, status=status, **rest)
 
     original = v180_sheets._record
     v180_sheets._record = record

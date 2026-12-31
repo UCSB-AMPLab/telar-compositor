@@ -10,6 +10,7 @@
  *  4. Valid user with role=collaborator -> 403
  *  5. Valid user with role=convenor -> 200; forwarded request to the DO carries
  *     X-Internal-Auth, X-Internal-Timestamp, X-Internal-Project headers
+ *     (a suspended convenor, on the real schema -> 403)
  *  6. DO direct-call rejection (the marker check itself): a request without
  *     the X-Internal-Auth header is rejected with 401 by verifyInternalMarker
  *     so an attacker that bypasses the worker entry cannot reach the DO.
@@ -21,7 +22,7 @@
  * reset route, before the auth gate runs at all — and the canonical form
  * still reaches the DO exactly as before.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -30,7 +31,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // Mocks (hoisted above imports by vi.mock)
 // ---------------------------------------------------------------------------
 
-// Mock the auth module so we can drive parseSessionCookie / getUserIdFromToken
+// Mock the auth module so we can drive parseSessionCookie / readSessionToken
 // from each test case while leaving signInternalMarker and verifyInternalMarker
 // real — those are what the worker entry produces and the DO consumes.
 vi.mock("../workers/auth", async () => {
@@ -38,15 +39,16 @@ vi.mock("../workers/auth", async () => {
   return {
     ...actual,
     parseSessionCookie: vi.fn(),
-    getUserIdFromToken: vi.fn(),
+    readSessionToken: vi.fn(),
   };
 });
 
-// Stub react-router so that importing workers/app.ts doesn't try to spin
-// up a real React Router request handler at module-init time. We don't
-// invoke any non-/reset route in this test file.
+// Stub the request handler so that importing workers/app.ts doesn't bring in
+// the application behind it. We don't invoke any non-/reset route in this file.
+vi.mock("../workers/admin-gate", () => ({
+  createGatedRequestHandler: vi.fn(() => vi.fn(async () => new Response("not used", { status: 200 }))),
+}));
 vi.mock("react-router", () => ({
-  createRequestHandler: vi.fn(() => vi.fn(async () => new Response("not used", { status: 200 }))),
   RouterContextProvider: class {
     cloudflare?: unknown;
   },
@@ -61,6 +63,9 @@ vi.mock("../workers/collaboration", () => ({
   ProjectCollaborationDO: class {},
 }));
 
+// The same for the load counter, which needs cloudflare:workers too.
+vi.mock("../workers/load-counter", () => ({ LoadCounter: class {} }));
+
 // ---------------------------------------------------------------------------
 // Imports (after mocks)
 // ---------------------------------------------------------------------------
@@ -68,11 +73,11 @@ vi.mock("../workers/collaboration", () => ({
 import worker from "../workers/app";
 import {
   parseSessionCookie,
-  getUserIdFromToken,
+  readSessionToken,
   verifyInternalMarker,
   signInternalMarker,
 } from "../workers/auth";
-import { checkD1Bind } from "./helpers/d1-memory";
+import { asD1, checkD1Bind, createMemoryD1 } from "./helpers/d1-memory";
 
 // ---------------------------------------------------------------------------
 // Test harness
@@ -154,7 +159,7 @@ describe("/ws/:projectId/reset — worker-entry auth gate", () => {
 
   it("Case 2: invalid session cookie returns 401", async () => {
     vi.mocked(parseSessionCookie).mockReturnValue("forged.token.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(null);
+    vi.mocked(readSessionToken).mockResolvedValue(null);
     const env = makeEnv({ firstResult: null });
     const req = buildResetRequest("forged.token.value");
 
@@ -166,7 +171,7 @@ describe("/ws/:projectId/reset — worker-entry auth gate", () => {
 
   it("Case 3: authenticated non-member returns 403", async () => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: null });
     const req = buildResetRequest("valid.cookie.value");
 
@@ -178,7 +183,7 @@ describe("/ws/:projectId/reset — worker-entry auth gate", () => {
 
   it("Case 4: authenticated collaborator (non-convenor) returns 403", async () => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "collaborator" } });
     const req = buildResetRequest("valid.cookie.value");
 
@@ -190,7 +195,7 @@ describe("/ws/:projectId/reset — worker-entry auth gate", () => {
 
   it("Case 5: authenticated convenor succeeds and forwards a signed marker to the DO", async () => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "convenor" } });
     const req = buildResetRequest("valid.cookie.value");
 
@@ -209,6 +214,45 @@ describe("/ws/:projectId/reset — worker-entry auth gate", () => {
     expect(ts).toMatch(/^\d+$/);
     expect(proj).toBe("42");
   });
+
+  it("a suspended convenor returns 403, and 200 once restored", async () => {
+    vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
+    const memory = createMemoryD1();
+    memory.raw.exec(`INSERT INTO users (id, github_id, github_login, encrypted_access_token, encrypted_refresh_token, access_token_expires_at, refresh_token_expires_at, suspended_at)
+        VALUES (7, 7, 'ana', 'a', 'r', '2999-01-01', '2999-01-01', '2026-12-20');
+      INSERT INTO projects (id, user_id, github_repo_full_name, installation_id) VALUES (42, 7, 'o/r', 1);
+      INSERT INTO project_members (project_id, user_id, role) VALUES (42, 7, 'convenor')`);
+    const env = { ...makeEnv({ firstResult: null }), DB: asD1(memory) } as Env;
+
+    expect((await worker.fetch(buildResetRequest("valid.cookie.value"), env, ctxStub)).status).toBe(403);
+    expect(env.COLLABORATION.idFromName).not.toHaveBeenCalled();
+
+    memory.raw.exec("UPDATE users SET suspended_at = NULL");
+    expect((await worker.fetch(buildResetRequest("valid.cookie.value"), env, ctxStub)).status).toBe(200);
+    memory.close();
+  });
+
+  it("a session made before a suspension returns 401 once the account is restored, and a later one 200", async () => {
+    vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
+    const memory = createMemoryD1();
+    memory.raw.exec(`INSERT INTO users (id, github_id, github_login, encrypted_access_token, encrypted_refresh_token, access_token_expires_at, refresh_token_expires_at, sessions_from)
+        VALUES (7, 7, 'ana', 'a', 'r', '2999-01-01', '2999-01-01', '2026-12-20T00:00:00.000Z');
+      INSERT INTO projects (id, user_id, github_repo_full_name, installation_id) VALUES (42, 7, 'o/r', 1);
+      INSERT INTO project_members (project_id, user_id, role) VALUES (42, 7, 'convenor')`);
+    const env = { ...makeEnv({ firstResult: null }), DB: asD1(memory) } as Env;
+    const status = async (createdAt: unknown) => {
+      vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt });
+      return (await worker.fetch(buildResetRequest("valid.cookie.value"), env, ctxStub)).status;
+    };
+
+    for (const old of ["2026-12-19T23:59:59.999Z", "2026-12-20T00:00:00.000Z", undefined, "not a date"]) {
+      expect(await status(old)).toBe(401);
+    }
+    expect(env.COLLABORATION.idFromName).not.toHaveBeenCalled();
+    expect(await status("2026-12-20T00:00:00.001Z")).toBe(200);
+    memory.close();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -226,7 +270,7 @@ describe("/ws/:projectId/reset — non-canonical id is refused before auth runs"
     ["%202", "a percent-encoded space before the digit"],
   ])("refuses /ws/%s/reset (%s) with 400 before the auth gate", async (segment) => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "convenor" } });
     const req = new Request(`https://example.workers.dev/ws/${segment}/reset`, {
       method: "POST",
@@ -244,7 +288,7 @@ describe("/ws/:projectId/reset — non-canonical id is refused before auth runs"
 
   it("still accepts /ws/2/reset (the one canonical spelling of project 2)", async () => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "convenor" } });
     const req = new Request("https://example.workers.dev/ws/2/reset", {
       method: "POST",
@@ -283,7 +327,7 @@ describe("/ws/:projectId/reset — non-canonical id is refused before auth runs"
     ],
   ])("refuses /ws/%s/reset (%s) with 400 before the auth gate", async (segment) => {
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "convenor" } });
     const req = new Request(`https://example.workers.dev/ws/${segment}/reset`, {
       method: "POST",
@@ -301,7 +345,7 @@ describe("/ws/:projectId/reset — non-canonical id is refused before auth runs"
     // Catches an off-by-one in isProjectId's bound that would reject a
     // legitimate, large project id.
     vi.mocked(parseSessionCookie).mockReturnValue("valid.cookie.value");
-    vi.mocked(getUserIdFromToken).mockResolvedValue(7);
+    vi.mocked(readSessionToken).mockResolvedValue({ userId: 7, createdAt: "2026-12-21T00:00:00.000Z" });
     const env = makeEnv({ firstResult: { role: "convenor" } });
     const req = new Request("https://example.workers.dev/ws/9007199254740991/reset", {
       method: "POST",

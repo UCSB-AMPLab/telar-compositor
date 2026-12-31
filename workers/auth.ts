@@ -22,7 +22,7 @@
  * for the "same" project — kept here, imported by both, so there is one
  * definition to agree with rather than two to keep in sync.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 /**
@@ -70,12 +70,30 @@ export function parseCanonicalProjectId(segment: string | null | undefined): num
   return isProjectId(value) ? value : null;
 }
 
+/**
+ * A person's role on a project, by project id and user id; no row for someone
+ * who is not a member, or whose account is suspended. Every read that admits
+ * a person to a project's live document uses it, so a suspension stops an open
+ * connection at its next reread even when nothing else reached it.
+ * `sessions_from` is for `isSessionCurrent`, which an admission asks too.
+ */
+export const MEMBER_ROLE_SQL =
+  "SELECT role, (SELECT sessions_from FROM users WHERE users.id = project_members.user_id) AS sessions_from " +
+  "FROM project_members WHERE project_id = ? AND user_id = ? " +
+  "AND NOT EXISTS (SELECT 1 FROM users WHERE users.id = project_members.user_id AND users.suspended_at IS NOT NULL)";
+
+/** The row `MEMBER_ROLE_SQL` answers with. */
+export interface MembershipRow {
+  role: string;
+  sessions_from: string | null;
+}
+
 /** Server-side session lifetime window — matches the cookie maxAge (7 days). */
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Shared server-side session-lifetime guard, used by BOTH auth paths (the
- * websocket auth in getUserIdFromToken below AND the HTTP auth middleware) so a
+ * websocket auth in readSessionToken below AND the HTTP auth middleware) so a
  * token's enforceable lifetime is checked identically everywhere.
  *
  * A session is valid only when it carries an enforceable lifetime that has not
@@ -101,19 +119,42 @@ export function isSessionLifetimeValid(
 }
 
 /**
- * Validate a React Router cookie session token and return the userId.
+ * Whether a session was made after its account was last suspended.
+ *
+ * A session is a signed cookie with no record on the server, so restoring an
+ * account would otherwise bring back every copy of one made before.
+ * `sessionsFrom` is the account's `users.sessions_from`: null for one never
+ * suspended, whose sessions all pass. Otherwise a session passes only when its
+ * `createdAt` is a date later than that; a missing one, or one that is not a
+ * date, does not. Both auth paths ask this wherever a session names a person.
+ */
+export function isSessionCurrent(createdAt: unknown, sessionsFrom: string | null | undefined): boolean {
+  if (sessionsFrom === null || sessionsFrom === undefined) return true;
+  // A comparison with NaN is false, so a value that is not a date is refused.
+  return typeof createdAt === "string" && Date.parse(createdAt) > Date.parse(sessionsFrom);
+}
+
+/** What a verified session token says: whom it names, and when it was made, unchecked. */
+export interface SessionToken {
+  userId: number;
+  createdAt: unknown;
+}
+
+/**
+ * Validate a React Router cookie session token and return what it says.
  *
  * The token is the raw value of the `__compositor_session` cookie. React
  * Router's `createCookieSessionStorage` produces HMAC-signed cookies in the
  * format `<base64url(JSON payload)>.<base64url(HMAC-SHA256 signature)>`.
  *
- * Returns the userId on success; null on missing/invalid/expired token, or
- * any parse/verify failure.
+ * Returns null on a missing, invalid or expired token, or any parse/verify
+ * failure. The caller still has to ask `isSessionCurrent`, which needs the
+ * account's row.
  */
-export async function getUserIdFromToken(
+export async function readSessionToken(
   token: string,
   secret: string,
-): Promise<number | null> {
+): Promise<SessionToken | null> {
   try {
     const lastDot = token.lastIndexOf(".");
     if (lastDot === -1) return null;
@@ -152,10 +193,15 @@ export async function getUserIdFromToken(
     const userId = payload["userId"] as number | undefined;
     if (typeof userId !== "number") return null;
 
-    return userId;
+    return { userId, createdAt: payload["createdAt"] };
   } catch {
     return null;
   }
+}
+
+/** The userId alone of `readSessionToken`. */
+export async function getUserIdFromToken(token: string, secret: string): Promise<number | null> {
+  return (await readSessionToken(token, secret))?.userId ?? null;
 }
 
 // ---------------------------------------------------------------------------

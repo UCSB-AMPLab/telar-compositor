@@ -20,14 +20,13 @@
  * reported as an outcome on the import result rather than thrown.
  *
  * Only one of those two is gated. Creating a course is running one, so it
- * takes the course password; redeeming a class code is joining
- * one, and a student who has never seen the app cannot be asked for a
- * password on top of their code. The loader reports whether this session has
- * answered it so the form knows what to offer, and the action refuses a
- * course outright when it has not — the loader flag is what the browser is
+ * takes instructor access; redeeming a class code is joining one, and a
+ * student needs nothing but the code. The loader reports whether this person
+ * may create courses so the form knows what to offer, and the action refuses
+ * a course outright when they may not — the loader flag is what the browser is
  * shown, never what the decision rests on.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { redirect } from "react-router";
@@ -53,8 +52,8 @@ import { importOnMain } from "~/lib/default-branch.server";
 import { unreadableFailure } from "~/lib/sync-failure.server";
 import type { CourseJoinOutcome, ImportResult, ProjectKind } from "~/lib/import.server";
 import { redeemForSite } from "~/lib/join-codes.server";
-import { mayUseCourses, requireCourseAccess } from "~/lib/course-gate.server";
-import { applyRedemptionSideEffects, detachCourseChildren, evictMembers } from "~/lib/course-membership.server";
+import { mayCreateCourses, requireCourseCreation } from "~/lib/course-gate.server";
+import { applyRedemptionSideEffects, detachCourseChildren, evictMembers, notifyProjectDeleted } from "~/lib/course-membership.server";
 import { commitFilesToRepo, disableGoogleSheetsInConfig, SheetsNotDisableableError, verifySiteUrl, enableGitHubPages } from "~/lib/commit.server";
 import { getInstallationToken } from "~/lib/github-app.server";
 import { handleCreateSiteIntents, importScopeRefusal } from "~/lib/onboarding-create-site.server";
@@ -302,7 +301,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     connectedProjects: existingProjects,
     orphanRepoNames,
     githubAppSlug: env.GITHUB_APP_SLUG,
-    courseGateOpen: mayUseCourses(user),
+    courseGateOpen: mayCreateCourses(user),
   };
 }
 
@@ -391,6 +390,12 @@ export async function clientAction({ request, serverAction }: Route.ClientAction
   return answerReadsWhenUnreachable(request, serverAction, ["check-site-config"]);
 }
 
+/** The request's `waitUntil`, which the Worker supplies and a test may leave out. */
+function requestWaitUntil(cloudflare: unknown): ((work: Promise<unknown>) => void) | undefined {
+  const { ctx } = cloudflare as { ctx?: { waitUntil(work: Promise<unknown>): void } };
+  return ctx && ((work) => ctx.waitUntil(work));
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) {
@@ -416,7 +421,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     // Refused before the import runs, so a forged submission cannot leave a
     // course row behind. The class code below is read either way: joining a
     // course is never gated.
-    if (kind === "course") requireCourseAccess(user);
+    if (kind === "course") requireCourseCreation(user);
     const courseCode = ((formData.get("course_code") as string) ?? "").trim();
     // The retry path re-reads config from GitHub, so the corrected URL is
     // passed as an override rather than patched into D1 first.
@@ -438,6 +443,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         userId: user.id,
         env,
         kind,
+        waitUntil: requestWaitUntil(context.cloudflare),
         ...(sheetsUrl !== null
           ? { overrideGoogleSheetsUrl: sheetsUrl || undefined }
           : { origin }),
@@ -772,6 +778,9 @@ export async function action({ request, context }: Route.ActionArgs) {
 
     // Cascade delete: layers → steps → stories, then other project tables, then project
     await evictMembers(env, await unlinkProjectCascade(db, projectId));
+
+    // Best-effort: D1 has settled the delete, whatever the object answers.
+    await notifyProjectDeleted(env, projectId);
 
     return { ok: true, intent: "unlink-project" };
   }

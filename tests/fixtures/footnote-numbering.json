@@ -1,6 +1,6 @@
 {
-  "framework_commit": "93c70bdd7085becdbbf4166f32b2e1837a4a7642",
-  "markdown_version": "3.10.3",
+  "framework_commit": "e853edb78db28a784bb048582ead5619f4adb324",
+  "markdown_version": "3.11",
   "cases": [
     {
       "name": "definitions in another order than references",

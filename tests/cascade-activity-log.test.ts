@@ -3,7 +3,7 @@
  * deletion cascades to avoid FK violations (activity_log.project_id → projects
  * and activity_log.actor_user_id → users are both NOT NULL FKs enforced by D1).
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 import { describe, it, expect, vi } from "vitest";
 
@@ -25,6 +25,7 @@ function makeDb() {
     visited: string[];
     delete: ReturnType<typeof vi.fn>;
     insert: ReturnType<typeof vi.fn>;
+    update: () => unknown;
     select: ReturnType<typeof vi.fn>;
     batch: ReturnType<typeof vi.fn>;
   } = {
@@ -37,6 +38,8 @@ function makeDb() {
       visited.push(tableNameOf(table));
       return { select: vi.fn(() => ({})) };
     }),
+    // The permanent counts stop naming the project.
+    update: () => ({ set: () => ({ where: () => ({}) }) }),
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn().mockResolvedValue([{ id: 1 }]),
@@ -201,6 +204,8 @@ vi.mock("~/lib/db.server", () => ({
         where: vi.fn(async () => accountMocks.dbSelectMock()),
       })),
     })),
+    // The account is not suspended.
+    all: vi.fn(async () => []),
     batch: accountMocks.dbBatchMock,
   })),
 }));

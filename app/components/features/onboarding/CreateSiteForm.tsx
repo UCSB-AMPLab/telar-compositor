@@ -20,17 +20,16 @@
  * follows is the only code that inserts a project row, and it is where both
  * are spent.
  *
- * Only the first of those two is gated. A session that has not answered the
- * course password is offered no course choice and the prompt instead; the
- * class code is offered regardless, because entering one is joining a course
- * rather than running one. Hiding the choice is presentation —
+ * Only the first of those two is gated. A person who may not create courses
+ * is offered no course choice; the class code is offered regardless, because
+ * entering one is joining a course rather than running one. Hiding the choice is presentation —
  * the import action refuses a course on its own standing, so a form posting
  * one anyway gains nothing.
  *
  * Theme token: uses the `anil` accent (matches existing
  * `StepConnect` usage).
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -54,7 +53,6 @@ interface CreateSiteFormProps {
   installationId: number;
   onSelect: (repo: RepoWithInstallation) => void;
   onBack: () => void;
-  /** Whether this session has answered the course password. */
   /** Decided on the previous screen, where the kinds are offered. */
   kind: ProjectKind;
   className?: string;

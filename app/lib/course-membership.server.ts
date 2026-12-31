@@ -59,7 +59,7 @@
  * settled the outcome, and a Durable Object outage must not flip it. They are
  * reported rather than thrown so a caller can log what did not close.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -69,6 +69,7 @@ import { projects, project_members, project_config, project_invites } from "~/db
 import { makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
 import { preloadCourseObjects } from "~/lib/course-preload.server";
 import { recordWithdrawals } from "~/lib/repo-access-withdrawals.server";
+import { siteLeftCourse } from "~/lib/stat-writes";
 import type { CoursePreloadEnv, CoursePreloadResult } from "~/lib/course-preload.server";
 
 type DbInstance = ReturnType<typeof getDb>;
@@ -656,7 +657,7 @@ export async function detachChildFromCourse(
     eq(project_members.role, "instructor"),
     notClaimedByAnotherCourse(courseProjectId, childProjectId),
   );
-  const [, dropped, cleared, detachment] = await db.batch([
+  const [, dropped, cleared, , detachment] = await db.batch([
     recordWithdrawals(db, courseStaff),
     db.delete(project_members).where(courseStaff).returning({ userId: project_members.user_id }),
     db
@@ -671,6 +672,7 @@ export async function detachChildFromCourse(
           ),
         ),
       ),
+    siteLeftCourse(db, childProjectId, courseProjectId),
     db
       .update(projects)
       .set({ parent_project_id: null })
@@ -778,11 +780,19 @@ async function clearCourseMarkers(
 
 /**
  * Close every socket on a project that has just been deleted, with the
- * `project_deleted` notice that tells each editor why. Best-effort: D1 has
- * already settled the delete, and a socket that survives an outage fails its
- * next membership check.
+ * `project_deleted` notice that tells each editor why, and have its object
+ * delete what it stores. Sent after the project's row is deleted, because the
+ * object keeps everything while the row exists. Without this notice it deletes
+ * nothing, so a notice that is not accepted is sent once more. Best-effort all
+ * the same, and never throws: D1 has already settled the delete, and a socket
+ * that survives an outage fails its next membership check.
  */
 export async function notifyProjectDeleted(env: CourseMembershipEnv, projectId: number): Promise<boolean> {
+  return (await sendDeletionNotice(env, projectId)) || (await sendDeletionNotice(env, projectId));
+}
+
+/** One attempt at the notice, and whether the object accepted it. */
+async function sendDeletionNotice(env: CourseMembershipEnv, projectId: number): Promise<boolean> {
   try {
     const headers = await makeInternalMarkerHeaders(projectId, env.SESSION_SECRET, "notify-deleted");
     const stub = env.COLLABORATION.get(env.COLLABORATION.idFromName(String(projectId)));

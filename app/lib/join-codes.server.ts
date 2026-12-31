@@ -62,12 +62,13 @@
  *   - `createCode` callers gate instructor-role codes to the course
  *     convenor and class codes to any course staff member.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "~/lib/db.server";
-import { code_redemption_attempts, project_invites, project_members, projects, users } from "~/db/schema";
+import { code_redemption_attempts, project_invites, project_members, projects } from "~/db/schema";
+import { siteEnrolled } from "~/lib/stat-writes";
 
 type DbInstance = ReturnType<typeof getDb>;
 
@@ -592,10 +593,11 @@ export async function redeemForSite(
       // two concurrent redemptions for different courses cannot both win and
       // one child can never end up counted in two courses. The loser reads
       // the winner's parent below.
-      const enrolled = await db
+      const attach = db
         .update(projects)
         .set({ parent_project_id: courseProjectId })
         .where(and(eq(projects.id, childProjectId), isNull(projects.parent_project_id)));
+      const [, enrolled] = await db.batch([siteEnrolled(db, childProjectId), attach]);
 
       if (enrolled.meta.changes === 0) {
         const settled = await db
@@ -629,15 +631,6 @@ export async function redeemForSite(
 }
 
 /**
- * Give a person the course access an instructor's Course tab depends on.
- * Redeeming a staff code is the grant, so the flag is set wherever a
- * redemption ends in admission, and setting it again changes nothing.
- */
-async function grantCourseAccess(db: DbInstance, userId: number): Promise<void> {
-  await db.update(users).set({ course_access: true }).where(eq(users.id, userId));
-}
-
-/**
  * Join a person to a course's teaching staff with an instructor-role code.
  *
  * Idempotent in the three ways staff admission repeats: the same code
@@ -652,6 +645,9 @@ async function grantCourseAccess(db: DbInstance, userId: number): Promise<void> 
  * collaborator row governs *child* sites, where collaborator standing is
  * the group's own membership; on the course project there is no such
  * membership to erase.
+ *
+ * A staff code gives one course and nothing else: no flag is written on the
+ * person, and running the course rests on the `instructor` row it writes.
  *
  * With no membership row at all the role and the record are one write, so
  * the uniqueness of the row is settled by the statement rather than by a
@@ -724,7 +720,6 @@ export async function redeemAsStaff(
     // and no record is moved. The convenor is staff by definition, and a TA
     // admitted under another code keeps the code that admitted them.
     if (alreadyStaff) {
-      await grantCourseAccess(db, userId);
       return {
         state: "ok",
         courseProjectId,
@@ -753,7 +748,6 @@ export async function redeemAsStaff(
     // one condition: the row is no longer a collaborator. So a concurrent
     // redemption made this user staff first — the outcome asked for, reported
     // as the idempotent success it is rather than as a refusal.
-    await grantCourseAccess(db, userId);
     return {
       state: "ok",
       courseProjectId,

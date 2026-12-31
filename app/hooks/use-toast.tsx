@@ -12,7 +12,7 @@
  * evicted as new ones arrive. Rendering lives in `ToastContainer`
  * (see `Toast.tsx`).
  *
- * @version v1.2.0-beta
+ * @version v1.6.0-beta
  */
 
 import {
@@ -80,9 +80,14 @@ export function useToast(): ToastContextValue {
  * ToastProvider — manages the toast queue and auto-dismiss timers.
  *
  * Renders children plus a fixed-position ToastContainer at bottom-right.
+ * Messages shown when `ended` becomes true go: they were for the person who
+ * has signed out.
  */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, ended = false }: { children: ReactNode; ended?: boolean }) {
   const [toasts, setToasts] = useState<ToastData[]>([]);
+  useEffect(() => {
+    if (ended) setToasts([]);
+  }, [ended]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const dismissToast = useCallback((id: string) => {

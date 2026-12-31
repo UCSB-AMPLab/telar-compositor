@@ -9,7 +9,7 @@
  * test that read them one request at a time would find the later ones already
  * past.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { expect } from "vitest";
@@ -43,12 +43,16 @@ function base64urlEncode(bytes: Uint8Array): string {
 
 /**
  * Mint a `<base64url(JSON)>.<base64url(HMAC-SHA256)>` session token of the shape
- * `getUserIdFromToken` verifies: a numeric `userId` and a `createdAt` inside the
- * seven-day window, signed over the payload segment.
+ * `readSessionToken` verifies: a numeric `userId` and a `createdAt` inside the
+ * seven-day window, signed over the payload segment. `expires` keeps a token
+ * whose `createdAt` is not a time inside its lifetime.
  */
-export async function mintToken(userId: number): Promise<string> {
+export async function mintToken(
+  userId: number,
+  times: { createdAt?: string; expires?: string } = { createdAt: new Date().toISOString() },
+): Promise<string> {
   const enc = new TextEncoder();
-  const payload = JSON.stringify({ userId, createdAt: new Date().toISOString() });
+  const payload = JSON.stringify({ userId, ...times });
   const payloadB64 = base64urlEncode(enc.encode(payload));
   const key = await crypto.subtle.importKey(
     "raw",

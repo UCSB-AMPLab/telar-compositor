@@ -26,7 +26,7 @@
  * defaults are written to D1 alone and reach `_config.yml` at the next
  * publish, so creating a course cannot fail on a GitHub error.
  *
- * @version v1.5.7-beta
+ * @version v1.6.0-beta
  */
 
 import { KNOWN_STORY_KEYS, isStoryStepRow } from "~/lib/story-step-rows";
@@ -91,7 +91,9 @@ import { pushUnreadable } from "~/lib/unreadable-characters.server";
 import { serialisePageFilesRecord } from "~/lib/page-files-record";
 import { recordStoryFileReads, storyFileRead, type OwedStoryFile } from "~/lib/story-files-to-delete.server";
 import { reduceScannedPages } from "~/lib/one-language-pages";
+import { notifyProjectDeleted } from "~/lib/course-membership.server";
 import { recordWithdrawals } from "~/lib/repo-access-withdrawals.server";
+import { siteCreated, siteDeleted } from "~/lib/stat-writes";
 import { glossaryKindsJsonOf } from "~/lib/glossary-kinds-yaml.server";
 import type { SheetChoicesQuestion } from "~/lib/sheet-choices.server";
 export { COLUMN_NAME_MAPPING, KNOWN_OBJECT_KEYS };
@@ -460,6 +462,12 @@ interface ImportParams {
    * `readTab` never sees would otherwise go unchecked.
    */
   checkTabs?: (names: string[]) => void;
+  /**
+   * Keeps work alive after the response is sent. Given, the statistics entry
+   * for the new site is written there and the import does not wait for it;
+   * without it the import waits.
+   */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -4196,11 +4204,15 @@ export function mapGlossaryCsv(
  *   - rollbackProjectImport (partial-import cleanup; legacy path)
  *   - The delete-project action
  *   - The reimportRepo wipe step
+ *
+ * `counted` is false for an import being rolled back: that site was never
+ * counted as created, so its removal is not counted either.
  */
 export async function deleteProjectCascade(
   // biome-ignore lint/suspicious/noExplicitAny: drizzle DB type is route-scoped
   db: any,
   projectId: number,
+  { counted = true }: { counted?: boolean } = {},
 ): Promise<StaffCopy[]> {
   // Resolve dependent ids first so the cascade can run as a single atomic
   // batch — a worker evicted mid-cascade no longer leaves orphan rows.
@@ -4249,6 +4261,7 @@ export async function deleteProjectCascade(
     db.delete(project_members).where(eq(project_members.project_id, projectId)),
     db.delete(project_invites).where(eq(project_invites.project_id, projectId)),
     db.delete(activity_log).where(eq(activity_log.project_id, projectId)),
+    ...(counted ? siteDeleted(db, projectId) : []),
     db.delete(projects).where(eq(projects.id, projectId)),
   );
 
@@ -4316,7 +4329,7 @@ export async function rollbackProjectImport(
   db: any,
   projectId: number,
 ): Promise<void> {
-  await deleteProjectCascade(db, projectId);
+  await deleteProjectCascade(db, projectId, { counted: false });
 }
 
 /**
@@ -4402,6 +4415,37 @@ function objectsReadAtImport(googleSheetsEnabled: boolean, head: string): string
 }
 
 /**
+ * Stories with `order` as the 0-based rank the editor stores, rather than
+ * project.csv's own number. The editor ranks a project's stories by `order`,
+ * then by row id (the insert order below), and writes that rank back when it
+ * first loads them; a stored value it would rewrite makes every story read as
+ * changed against what the import read, with no edit made.
+ */
+export function withDenseStoryOrder<T extends { order?: number | null }>(rows: T[]): T[] {
+  const ranked = rows.map((row, at) => ({ row, at })).sort((a, b) => (a.row.order ?? 0) - (b.row.order ?? 0) || a.at - b.at);
+  const rank = new Map(ranked.map(({ at }, i) => [at, i]));
+  return rows.map((row, at) => ({ ...row, order: rank.get(at)! }));
+}
+
+/**
+ * Counts the site as created. A count that cannot be written must not undo an
+ * import that finished, so the failure is logged and nothing else.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: drizzle DB type is route-scoped
+async function countSiteCreated(db: any, projectId: number): Promise<void> {
+  try {
+    await siteCreated(db, projectId);
+  } catch (err) {
+    console.error(`[statistics] project ${projectId}: its creation was not counted`, err);
+  }
+}
+
+/** Gives `work` to `waitUntil` when there is one, and otherwise waits for it. */
+function handOver(work: Promise<void>, waitUntil: ImportParams["waitUntil"]): Promise<void> | void {
+  return waitUntil ? waitUntil(work) : work;
+}
+
+/**
  * Reads a connected repo's site into a new project.
  *
  * Every sheet is read with `severalHoldValues: "refuse"`, so a sheet in which
@@ -4418,19 +4462,6 @@ function objectsReadAtImport(googleSheetsEnabled: boolean, head: string): string
  * first write, so a failed read seeds nothing: the seeded project is what the
  * next publish writes back, and a file taken as missing would be deleted there.
  */
-/**
- * Stories with `order` as the 0-based rank the editor stores, rather than
- * project.csv's own number. The editor ranks a project's stories by `order`,
- * then by row id (the insert order below), and writes that rank back when it
- * first loads them; a stored value it would rewrite makes every story read as
- * changed against what the import read, with no edit made.
- */
-export function withDenseStoryOrder<T extends { order?: number | null }>(rows: T[]): T[] {
-  const ranked = rows.map((row, at) => ({ row, at })).sort((a, b) => (a.row.order ?? 0) - (b.row.order ?? 0) || a.at - b.at);
-  const rank = new Map(ranked.map(({ at }, i) => [at, i]));
-  return rows.map((row, at) => ({ ...row, order: rank.get(at)! }));
-}
-
 export async function importRepo({
   token,
   installationId,
@@ -4442,6 +4473,7 @@ export async function importRepo({
   kind = "site",
   readTab = async (_name, text) => text,
   checkTabs,
+  waitUntil,
 }: ImportParams): Promise<ImportResult> {
   const [owner, repo] = repoFullName.split("/");
   const head = await importHead(token, owner, repo);
@@ -5100,8 +5132,13 @@ export async function importRepo({
   } catch (importError) {
     // Clean up partial data — delete project and all child records
     await rollbackProjectImport(db, projectId);
+    // The site could be opened while it was imported. Never throws.
+    await notifyProjectDeleted(env, projectId);
     throw importError;
   }
+
+  // Outside the block above, whose failure removes the site.
+  await handOver(countSiteCreated(db, projectId), waitUntil);
 
   return {
     valid: true,

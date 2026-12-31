@@ -17,7 +17,7 @@
  * paths are what let the DO attribute edits to entities and users without
  * threading bespoke metadata through every Yjs mutation.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import * as Y from "yjs";
@@ -460,6 +460,9 @@ function mergeContributions(
  *                      the same one the contributor set uses, so the clock and
  *                      the authorship can never disagree about when an edit
  *                      happened.
+ * @param onPath        Optional, told each path as it is touched. The sets
+ *                      above only grow, so they cannot say what one
+ *                      transaction changed.
  */
 /**
  * Where the live-only measures accumulate: how long each person has been
@@ -484,6 +487,7 @@ export function makeAfterTransactionHandler(
   now: () => string = () => new Date().toISOString(),
   editsByPath?: EditsByPath,
   metrics?: MetricsAccumulators,
+  onPath?: (userId: number, path: string) => void,
 ): (tr: Y.Transaction) => void {
   return (tr: Y.Transaction) => {
     const origin = tr.origin;
@@ -505,6 +509,7 @@ export function makeAfterTransactionHandler(
       const paths = creditedPaths(tr, sharedType as Y.AbstractType<unknown>, changedKeys, ydoc);
       for (const path of paths) {
         fieldSet!.add(path);
+        onPath?.(userId, path);
         if (editsByPath) recordPathContribution(editsByPath, path, userId, stamp);
         if (metrics && proseFieldOf(path)) {
           creditWords(metrics.words, metrics.baseline, path, userId, changedText(sharedType, path));
@@ -836,7 +841,7 @@ export function proseInsertBind(
  * Map an activity entity type to its Y.Doc collection + human-slug field.
  * (config is handled specially — it is a single root map, not an array.)
  */
-const ENTITY_RESOLUTION: Record<string, { collection: string; slug: string }> = {
+export const ENTITY_RESOLUTION: Record<string, { collection: string; slug: string }> = {
   story: { collection: "stories", slug: "story_id" },
   object: { collection: "objects", slug: "object_id" },
   term: { collection: "glossary", slug: "term_id" },

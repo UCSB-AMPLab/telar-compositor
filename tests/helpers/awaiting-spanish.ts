@@ -8,7 +8,7 @@
  * is taken off the list, which is what keeps the list from outliving the review
  * it stands in for. An empty map is the resting state.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 export const AWAITING_SPANISH: Record<string, string[]> = {};

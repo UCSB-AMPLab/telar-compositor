@@ -49,7 +49,7 @@
  * is NEVER keyed off `isPublishing`, which flips false on commit return,
  * before the build runs.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { eq } from "drizzle-orm";
@@ -165,6 +165,7 @@ import { recordPublishFailure } from "~/lib/publish-failure-capture";
 import { deriveWorkflowRepairBuild, type RepairPollSnapshot } from "~/lib/workflow-repair-build";
 import { ObjectsCommitUnready, ObjectsSheetChanged, prepareObjectsCommit } from "~/lib/pending-object-ops.server";
 import { KeptColumnsRefusal, captureKeptColumns } from "~/lib/kept-columns-capture.server";
+import { reportFailedPublish, reportRefused } from "~/lib/load-report";
 import { renamedColumnWarningsAt } from "~/lib/renamed-columns.server";
 import { sheetWarningChecksAt } from "~/lib/sheet-warning-checks.server";
 import { configSheets } from "~/lib/unreadable-characters.server";
@@ -365,7 +366,7 @@ const LANDED_PUBLISH_MAX_TRIES = LANDED_PUBLISH_RETRY_DELAYS_MS.length + 1;
  * a transient failure is safe. If every try fails, the miss is logged once,
  * named by project and commit, and swallowed: the head, the snapshot and the
  * story records then stay at the previous publish until a sync check or the
- * next publish records them.
+ * next publish records them, and `missed` is told of the error.
  */
 async function recordLandedPublish(
   db: ReturnType<typeof getDb>,
@@ -373,6 +374,7 @@ async function recordLandedPublish(
   write: Record<string, unknown>,
   newHeadSha: string,
   storiesWritten: ReadonlyArray<{ id: number; story_id: string }>,
+  missed: (err: unknown) => void,
 ): Promise<void> {
   for (let attempt = 0; attempt < LANDED_PUBLISH_MAX_TRIES; attempt++) {
     try {
@@ -384,6 +386,7 @@ async function recordLandedPublish(
     } catch (err) {
       if (attempt === LANDED_PUBLISH_MAX_TRIES - 1) {
         console.error("[publish] record of a landed commit failed", { projectId, commit: newHeadSha, err });
+        missed(err);
         return;
       }
       await wait(LANDED_PUBLISH_RETRY_DELAYS_MS[attempt]);
@@ -1278,6 +1281,18 @@ function projectStepLayersLoader(
   };
 }
 
+/**
+ * Counts a failed validation as refused work, unless the snapshot before it
+ * failed: a save the database refused is counted by the object that made it.
+ */
+function reportValidationRefusal(
+  cloudflare: Parameters<typeof reportRefused>[0],
+  err: unknown,
+  snapshotOk: boolean,
+): void {
+  if (snapshotOk) reportRefused(cloudflare, err);
+}
+
 export async function action({ request, context }: Route.ActionArgs) {
   const user = context.get(userContext);
   if (!user) throw new Response("Unauthorized", { status: 401 });
@@ -1286,6 +1301,12 @@ export async function action({ request, context }: Route.ActionArgs) {
   const db = getDb(env.DB);
   const formData = await request.formData();
   const intent = formData.get("intent") as string;
+  // Every answer that can be a failure of the service goes out through this,
+  // which counts it when it is one.
+  const failed = <T,>(answer: T): T => {
+    reportFailedPublish(context.cloudflare, answer);
+    return answer;
+  };
 
   // Every intent acts on the session's site, and only when the page that
   // posted it showed that site.
@@ -1309,12 +1330,13 @@ export async function action({ request, context }: Route.ActionArgs) {
   try {
     token = await decrypt(user.encrypted_access_token, env.ENCRYPTION_KEY);
   } catch {
-    return { ok: false, intent, error: "auth_failed" };
+    return failed({ ok: false, intent, error: "auth_failed" });
   }
   const [owner, repo] = activeProject.github_repo_full_name.split("/");
 
   switch (intent) {
     case "run-validation": {
+      let snapshotOk = true;
       try {
         // The reset a page front-matter blocker offers, when this check
         // carries one. It completes, snapshot included, before D1 is read.
@@ -1330,7 +1352,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         // and a glossary column removal writes D1 without a snapshot at all. A
         // snapshot that fails leaves the checks running on D1, and the answer
         // says they may be behind.
-        const snapshotOk = await forceDocSnapshot(env, activeProject.id);
+        snapshotOk = await forceDocSnapshot(env, activeProject.id);
 
         // Repo reads run under the installation token: a collaborator's own
         // token has no read access to a private repository they are not a
@@ -1578,6 +1600,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         return { ok: true, intent: "run-validation", validation, ...github, languageGroups, snapshotOk, ...removal, ...reset };
       } catch (err) {
         console.error("[publish] run-validation failed", err);
+        reportValidationRefusal(context.cloudflare, err, snapshotOk);
         return { ok: false, intent: "run-validation", error: "validation_failed" };
       }
     }
@@ -1609,7 +1632,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       const gateRedirect = publishGateRedirect(releaseGate);
       if (gateRedirect) throw redirect(gateRedirect);
       if (releaseGate === "release_unknown") {
-        return { ok: false, intent: "publish", error: "release_unknown", projectId: activeProject.id };
+        return failed({ ok: false, intent: "publish", error: "release_unknown", projectId: activeProject.id });
       }
 
       // From here until the request ends, however it ends, no other publish or
@@ -1748,12 +1771,12 @@ export async function action({ request, context }: Route.ActionArgs) {
             // Read defensively: a body that will not decode must not fall into
             // the catch below and be reported as an unreachable session.
             const code = await snapshotRes.text().catch(() => "");
-            return {
+            return failed({
               ok: false,
               intent: "publish",
               error: code === "snapshot_incomplete" ? "snapshot_incomplete" : "snapshot_failed",
               projectId: activeProject.id,
-            };
+            });
           }
         } catch (err) {
           // The DO could not answer. D1 may be missing edits held in the
@@ -1761,7 +1784,7 @@ export async function action({ request, context }: Route.ActionArgs) {
           // code distinct from a failed snapshot so the author is told the
           // editing session was unreachable rather than that the save broke.
           console.error("Publish: forced snapshot unreachable —", err);
-          return { ok: false, intent: "publish", error: "snapshot_unreachable", projectId: activeProject.id };
+          return failed({ ok: false, intent: "publish", error: "snapshot_unreachable", projectId: activeProject.id });
         }
 
         // The kept columns a story's CSV holds and D1 never recorded, read
@@ -1906,7 +1929,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         // no config, and the publish reports success. Refuse instead, and say
         // which read failed.
         if (configForValidation.status === "error") {
-          return { ok: false, intent: "publish", error: "config_unreadable", projectId: activeProject.id };
+          return failed({ ok: false, intent: "publish", error: "config_unreadable", projectId: activeProject.id });
         }
         // The strict read keeps a leading byte-order mark, and the heal matches
         // a managed key from the line's first character: a key on the first
@@ -2338,7 +2361,7 @@ export async function action({ request, context }: Route.ActionArgs) {
           publish_snapshot: newSnapshotJson,
           updated_at: now,
           gh_checked_at: null,
-        }, newHeadSha, allStoryRows);
+        }, newHeadSha, allStoryRows, (err) => reportRefused(context.cloudflare, err));
 
         // A page whose stored block the publish could not read was written
         // with its title alone; the block written is stored now that the
@@ -2367,11 +2390,12 @@ export async function action({ request, context }: Route.ActionArgs) {
         return { ok: true, intent: "publish", newHeadSha, commitUrl, leftFiles: keptChangedWarnings(owedStoryFiles.changed) };
       } catch (err) {
         console.error("[publish] commit failed", err);
+        reportRefused(context.cloudflare, err);
         const failure = publishFailure(err, activeProject.id);
         if (healToken && (failure.error === "publish_failed" || failure.error === "github_permission")) {
           await healRenamedRepo(db, healToken, activeProject);
         }
-        return failure;
+        return failed(failure);
       } finally {
         await controlFreezeLease(env, activeProject.id, user.id, {
           op: "end",

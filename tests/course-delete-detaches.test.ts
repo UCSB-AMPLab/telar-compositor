@@ -9,7 +9,7 @@
  * repository's own migration chain in memory, and read back the children's
  * rows and every Durable Object request.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -118,6 +118,8 @@ let doCalls: string[] = [];
 let duringDoCall: (() => Promise<void>) | null = null;
 /** The child Durable Object refuses to clear course markers. */
 let markerClearFails = false;
+/** The deleted project's own Durable Object cannot be reached. */
+let noticeFails = false;
 
 function makeContext(userId: number) {
   return {
@@ -139,6 +141,7 @@ function makeContext(userId: number) {
                   ? new Response("flush_failed", { status: 503 })
                   : Response.json({ cleared: 0 });
               }
+              if (noticeFails && url.pathname === "/notify-deleted") throw new Error("object unavailable");
               return new Response("OK", { status: 200 });
             },
           }),
@@ -217,6 +220,7 @@ beforeEach(() => {
   doCalls = [];
   duringDoCall = null;
   markerClearFails = false;
+  noticeFails = false;
 });
 
 describe("deleting a course", () => {
@@ -313,5 +317,31 @@ describe("deleting a course", () => {
       // The markers are the Durable Object's to clear; only the detach asks.
       expect(doCalls).toContain(`${child}:/clear-course-markers:null`);
     }
+  });
+});
+
+describe("the notice an unlinked site's object is sent", () => {
+  it("is sent only once the site's row is gone", async () => {
+    const owner = await seedUser();
+    const site = await seedProject(owner, "site");
+    let rowsAtNotice: number | null = null;
+    duringDoCall = async () => {
+      if (doCalls.at(-1) !== `${site}:/notify-deleted:null`) return;
+      rowsAtNotice = (await db.select().from(projects).where(eq(projects.id, site))).length;
+    };
+
+    expect(await unlinkProject(owner, site)).toEqual({ ok: true, intent: "unlink-project" });
+    expect(rowsAtNotice).toBe(0);
+    expect(doCalls.at(-1)).toBe(`${site}:/notify-deleted:null`);
+  });
+
+  it("does not change the answer when it fails", async () => {
+    const owner = await seedUser();
+    const site = await seedProject(owner, "site");
+    noticeFails = true;
+
+    expect(await unlinkProject(owner, site)).toEqual({ ok: true, intent: "unlink-project" });
+    expect(doCalls).toContain(`${site}:/notify-deleted:null`);
+    expect(await db.select().from(projects).where(eq(projects.id, site))).toEqual([]);
   });
 });

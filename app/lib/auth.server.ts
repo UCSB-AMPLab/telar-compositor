@@ -6,7 +6,7 @@
  * D1. Refresh token expiry triggers a redirect to /signin?reason=session_expired.
  */
 
-import { liveAccount } from "~/lib/account-tombstone.server";
+import { SUSPENDED_SIGN_IN, isSuspended, usableAccount } from "~/lib/account-state.server";
 import { redirect } from "react-router";
 import { encrypt, decrypt } from "~/lib/crypto.server";
 import { getDb } from "~/lib/db.server";
@@ -164,12 +164,14 @@ export async function maybeRefreshToken(
       refresh_token_expires_at: newRefreshExpiresAt,
       updated_at: new Date().toISOString(),
     })
-    .where(liveAccount(user.id))
+    .where(usableAccount(user.id))
     .returning();
 
-  // The account was deleted while GitHub answered: the tokens are not written
-  // back into its tombstone, and the session ends.
-  if (!updatedUser) throw redirect("/signin?reason=session_expired");
+  // The account was deleted or suspended while GitHub answered: the tokens are
+  // not written to its row, and the session ends.
+  if (!updatedUser) {
+    throw redirect((await isSuspended(db, user.id)) ? SUSPENDED_SIGN_IN : "/signin?reason=session_expired");
+  }
 
   return updatedUser;
 }

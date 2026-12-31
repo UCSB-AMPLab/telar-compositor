@@ -11,10 +11,10 @@
  * It carries no value to save — saving on each keystroke is what blur exists
  * to avoid — so a caller wanting both passes both.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { useEffect, useState } from "react";
+import { useValueFromPage } from "~/hooks/use-value-from-page";
 
 interface SelectOption {
   value: string;
@@ -131,8 +131,7 @@ function ControlledSelect({
   className: string;
   onChange?: (value: string) => void;
 }) {
-  const [selected, setSelected] = useState(propValue);
-  useEffect(() => { setSelected(propValue); }, [propValue]);
+  const [selected, setSelected] = useValueFromPage(propValue);
 
   return (
     <select

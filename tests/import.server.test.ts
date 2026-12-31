@@ -10,7 +10,7 @@
  * path, the cascade-aware `deleteProjectCascade`, and the orphan-story
  * detection plus `.compositor-ignored` parsing.
  *
- * @version v1.5.7-beta
+ * @version v1.6.0-beta
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Papa from "papaparse";
@@ -4277,6 +4277,7 @@ describe("deleteProjectCascade — extracted from rollbackProjectImport", () => 
     const visited: unknown[] = [];
     const db: any = {
       insert: vi.fn(() => ({ select: vi.fn(() => ({})) })),
+      update: () => ({ set: () => ({ where: () => ({}) }) }),
       delete: vi.fn((table: unknown) => {
         visited.push(table);
         return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: vi.fn(async () => []) })) };
@@ -4299,6 +4300,7 @@ describe("deleteProjectCascade — extracted from rollbackProjectImport", () => 
   it("issues the cascade as a single db.batch([...]) call", async () => {
     const db: any = {
       insert: vi.fn(() => ({ select: vi.fn(() => ({})) })),
+      update: () => ({ set: () => ({ where: () => ({}) }) }),
       delete: vi.fn(() => ({ where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: vi.fn(async () => []) })) })),
       select: vi.fn(() => ({
         from: vi.fn(() => ({ where: vi.fn().mockResolvedValue([]) })),
@@ -4319,6 +4321,7 @@ describe("deleteProjectCascade — extracted from rollbackProjectImport", () => 
       const visited: unknown[] = [];
       const db: any = {
         insert: vi.fn(() => ({ select: vi.fn(() => ({})) })),
+        update: () => ({ set: () => ({ where: () => ({}) }) }),
         delete: vi.fn((table: unknown) => {
           visited.push(table);
           return { where: vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: vi.fn(async () => []) })) };

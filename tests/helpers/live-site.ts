@@ -10,7 +10,7 @@
  *
  * The importing spec mocks `cloudflare:workers`.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import * as Y from "yjs";
@@ -111,6 +111,8 @@ export interface LiveSite {
   plant(change: (doc: Y.Doc) => void): void;
   /** The periodic save. */
   save(): Promise<void>;
+  /** Everything the object left running with `waitUntil`. */
+  settled(): Promise<void>;
   evict(): Promise<void>;
   dump(): Record<string, Array<Record<string, unknown>>>;
 }
@@ -175,6 +177,7 @@ export async function openSite(
   const storage = new KeptStorage();
   const sockets = new Map([ANA, LUZ].map((id) => [id, openSocket(id)]));
   let gate: Promise<unknown> = Promise.resolve();
+  const background: Promise<unknown>[] = [];
   const ctx = {
     id: { toString: () => "site" },
     getWebSockets: () => [...sockets.values()],
@@ -183,7 +186,7 @@ export async function openSite(
       gate = run.catch(() => undefined);
       return run;
     },
-    waitUntil: () => {},
+    waitUntil: (work: Promise<unknown>) => { background.push(work); },
     storage,
   };
   let live: ProjectCollaborationDO;
@@ -215,6 +218,7 @@ export async function openSite(
     },
     plant: (change) => { internals().ydoc.transact(() => change(internals().ydoc), null); },
     save: () => live.alarm(),
+    settled: async () => { while (background.length > 0) await background.shift(); },
     evict: open,
     dump: () => Object.fromEntries(SAVED_TABLES.map((table) => [
       table, memory.raw.prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>,

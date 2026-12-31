@@ -50,6 +50,12 @@ interface FakeUserRow {
   created_at: string | null;
   updated_at: string | null;
   deleted_at: string | null;
+  admin_since: string | null;
+  admin_added_by: number | null;
+  sessions_from: null;
+  suspended_at: null;
+  suspended_by: null;
+  suspension_reason: null;
 }
 
 /** A minimal user row with valid (not near expiry) tokens */
@@ -70,6 +76,12 @@ function makeUser(overrides: Partial<FakeUserRow> = {}): FakeUserRow {
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     deleted_at: null,
+    admin_since: null,
+    admin_added_by: null,
+    sessions_from: null,
+    suspended_at: null,
+    suspended_by: null,
+    suspension_reason: null,
     ...overrides,
   };
 }

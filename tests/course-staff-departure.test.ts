@@ -16,7 +16,7 @@
  * the wiring: a test of the fan-out function was green throughout and could
  * not see that nothing called it.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -149,7 +149,7 @@ let duringDoCall: (() => Promise<void>) | null = null;
 
 function makeContext(userId: number) {
   return {
-    get: (key: unknown) => (key === userContext ? ({ id: userId } as AuthenticatedUser) : undefined),
+    get: (key: unknown) => (key === userContext ? ({ id: userId, course_access: true } as AuthenticatedUser) : undefined),
     cloudflare: {
       env: {
         DB: asD1(memory),

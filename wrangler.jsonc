@@ -3,7 +3,7 @@
 // The production Worker's bindings, and the template the staging config and
 // the workers project's own config are held against.
 //
-// @version v1.5.0-beta
+// @version v1.6.0-beta
 {
   "name": "telar-compositor",
   "compatibility_date": "2025-03-14",
@@ -20,14 +20,21 @@
   // Secrets — set via `wrangler secret put` or .dev.vars for local development:
   // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL,
   // ENCRYPTION_KEY (32-byte hex, generate with: openssl rand -hex 32),
-  // SESSION_SECRET
+  // SESSION_SECRET. Optional: SLACK_WEBHOOK_URL, for notices to the team
   "durable_objects": {
     "bindings": [
-      { "name": "COLLABORATION", "class_name": "ProjectCollaborationDO" }
+      { "name": "COLLABORATION", "class_name": "ProjectCollaborationDO" },
+      { "name": "LOAD", "class_name": "LoadCounter" }
     ]
   },
+  // The showcase service's private entry point: requests and projects sent from
+  // telar.org. Without this binding the administrator area leaves them out.
+  "services": [
+    { "binding": "SHOWCASE", "service": "telar-showcase", "entrypoint": "ShowcaseAdmin" }
+  ],
   "migrations": [
-    { "tag": "v1", "new_classes": ["ProjectCollaborationDO"] }
+    { "tag": "v1", "new_classes": ["ProjectCollaborationDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["LoadCounter"] }
   ],
   // The deployed version's id, tag and timestamp, so a diagnostic read can
   // name the build the object is running.
@@ -42,6 +49,9 @@
   },
   "vars": {
     "ENVIRONMENT": "production",
-    "GITHUB_APP_SLUG": "telar-compositor"
+    "GITHUB_APP_SLUG": "telar-compositor",
+    // This deployment's own address, for links in notices to the team. Without
+    // it, notices carry no link.
+    "COMPOSITOR_URL": "https://compositor.telar.org"
   }
 }

@@ -5,7 +5,7 @@
  * run the real route action against the migration chain in memory, with
  * GitHub's client mocked.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drizzle } from "drizzle-orm/d1";
@@ -92,11 +92,11 @@ function actionRow(userId: number) {
     .get(userId) as Record<string, unknown>;
 }
 
-function postTeamAction(asUser: number, fields: Record<string, string | number>) {
+function postTeamAction(asUser: number, fields: Record<string, string | number>, courseAccess = false) {
   const body = new FormData();
   for (const [k, v] of Object.entries(fields)) body.set(k, String(v));
   const login = (memory.raw.prepare("SELECT github_login FROM users WHERE id = ?").get(asUser) as { github_login: string }).github_login;
-  const user = { id: asUser, encrypted_access_token: `enc-${login}` } as AuthenticatedUser;
+  const user = { id: asUser, encrypted_access_token: `enc-${login}`, course_access: courseAccess } as AuthenticatedUser;
   const context = { get: (key: unknown) => (key === userContext ? user : undefined), cloudflare: { env: { ENCRYPTION_KEY: "k" } } };
   return action({ request: new Request("http://localhost/team", { method: "POST", body }), context, params: {} } as never);
 }
@@ -389,5 +389,25 @@ describe("accepting in place", () => {
     await expect(postTeamAction(CONVENOR, { intent: "reissue", userId: 11 })).resolves.toEqual({ ok: true, userId: 11 });
     expect(deleteInvitation).not.toHaveBeenCalled();
     expect(actionRow(11)).toMatchObject({ gh_access: "pending", gh_invitation_id: 90 });
+  });
+});
+
+describe("a convenor of a course whose right to run courses was removed", () => {
+  beforeEach(() => {
+    memory.raw.exec("UPDATE projects SET kind = 'course' WHERE id = 1");
+    seedActionMember(11, "ana", "collaborator", { gh_access: "none", gh_add_owed: 0 });
+  });
+
+  it.each(["add", "reissue", "revoke"])("is refused %s with 403, and GitHub is not asked", async (intent) => {
+    await expect(postTeamAction(CONVENOR, { intent, userId: 11 }, false)).rejects.toMatchObject({ status: 403 });
+    expect(addCollaborator).not.toHaveBeenCalled();
+    expect(deleteInvitation).not.toHaveBeenCalled();
+    expect(removeCollaborator).not.toHaveBeenCalled();
+    expect(memberPermission).not.toHaveBeenCalled();
+  });
+
+  it("acts as before while the right stands", async () => {
+    vi.mocked(addCollaborator).mockResolvedValueOnce({ status: "invited", invitationId: 90, htmlUrl: "u90" });
+    await expect(postTeamAction(CONVENOR, { intent: "add", userId: 11 }, true)).resolves.toEqual({ ok: true, userId: 11 });
   });
 });

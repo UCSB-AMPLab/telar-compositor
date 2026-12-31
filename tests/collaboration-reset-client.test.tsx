@@ -11,7 +11,7 @@
  * connection flap is far more common than a reset and has to leave the document
  * alone.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -23,6 +23,8 @@ import {
   installSessionControlHandler,
   useCollaborationContext,
 } from "~/hooks/use-collaboration";
+import { ToastProvider } from "~/hooks/use-toast";
+import { takeCarriedMessage } from "~/lib/carried-message";
 
 const MSG_SESSION_CONTROL = 2;
 const SUB_PROJECT_DELETED = 0x01;
@@ -265,5 +267,32 @@ describe("CollaborationProvider and the reset guard", () => {
     act(() => { deliver(providers[0].messageHandlers, controlFrame(SUB_DOC_GENERATION, 2)); });
     expect(firstDoc.destroyed).toBe(false);
     expect(docs).toHaveLength(1);
+  });
+});
+
+describe("what the person is told when the site closes under them", () => {
+  // jsdom refuses the page load that follows; the message is left before it.
+  it.each([
+    [SUB_PROJECT_DELETED, "project_deleted_ws_toast"],
+    [SUB_REMOVED_FROM_PROJECT, "removed_from_project_ws_toast"],
+  ])("frame %s leaves its message for the dashboard", (subtype, key) => {
+    sessionStorage.clear();
+    const refused = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderProvider();
+    act(() => deliver(providers.at(-1)!.messageHandlers, controlFrame(subtype)));
+    expect(takeCarriedMessage()).toBe(key);
+    refused.mockRestore();
+  });
+
+  it("a rebuilt site says so on the page itself", () => {
+    const { container } = render(
+      <ToastProvider>
+        <CollaborationProvider projectId={1} userGithubId={42} userName="alice" presenceColor="#abc">
+          <DocConsumer />
+        </CollaborationProvider>
+      </ToastProvider>,
+    );
+    act(() => deliver(providers.at(-1)!.messageHandlers, controlFrame(SUB_STATE_RESET, 2)));
+    expect(container.querySelector("[role=alert]")).not.toBeNull();
   });
 });

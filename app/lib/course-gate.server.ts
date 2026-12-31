@@ -1,63 +1,76 @@
 /**
- * This file decides who may create and run courses.
+ * This file decides who may create courses and who may run one.
  *
- * It was a password. One shared word in an environment variable, answered once
- * per session and remembered as a boolean on the signed session cookie — the
- * cheapest thing that could gate a feature while the question of who should
- * have it was deliberately left open.
+ * The two are separate questions. Creating a course is a property of the
+ * PERSON, carried on `users.course_access` and given by an
+ * administrator. Running a course is a property of the person's standing
+ * on THAT course: staff who joined with a staff code hold an `instructor`
+ * membership row and may open the course, issue class codes, and remove sites
+ * without holding the flag. The flag never travels with a staff code, so a
+ * staff code gives one course and nothing else.
  *
- * Leaving it open had two costs, and both showed up in use. The word sat in
- * plaintext in a tracked config file, so the gate was only as closed as the
- * repository. And access being a property of the SESSION meant the only way to
- * reach the door was to be shown it: every signed-in person met an invitation
- * to unlock courses, opened a dialog, and read that courses were in testing for
- * a small group they were not in. A gate that has to advertise itself to the
- * people it excludes is answering the wrong question.
+ * A convenor runs their course only while they may still create courses. An
+ * owner whose access was removed keeps the row but not the screens, for the
+ * same reason a new course is refused to them.
  *
- * So access is a property of the PERSON now, carried on `users.course_access`,
- * granted from the backend while the group is small. Nothing is shown to
- * anyone who does not have it, because nothing needs to be: there is no door
- * to find. The flag survives sessions, which is what a password answered per
- * session never did.
+ * Closed is the default state: the column defaults to 0, so every existing user
+ * and every new sign-up arrives without access, and a deploy that grants
+ * nothing opens nothing. No caller means no access, for the same reason.
  *
- * There is deliberately no interface for granting it. The column is the whole
- * mechanism, set by hand, and it is what an admin surface would read if one is
- * ever built.
+ * Refusals are a bare 403. A caller reaching a course action without standing
+ * has either forged the request or kept a stale form open, and neither is owed
+ * an explanation of what is missing.
  *
- * Closed is the default state and that is load-bearing: the column defaults to
- * 0, so every existing user and every new sign-up arrives without access, and
- * a deploy that forgets to grant anything opens nothing.
- *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import type { users } from "~/db/schema";
 
+type CourseRole = "convenor" | "instructor" | "collaborator";
+type CreatorFlag = Pick<typeof users.$inferSelect, "course_access"> | null | undefined;
+
 /**
- * Whether this person may create and run courses.
+ * Whether this person may create courses.
  *
  * Takes the user row rather than the request: the answer is about them, not
- * about how they arrived, and every caller already holds it. `null` is a
- * caller with no user at all, which is closed for the same reason an unset
- * column is.
+ * about how they arrived, and every caller already holds it.
  */
-export function mayUseCourses(
-  user: Pick<typeof users.$inferSelect, "course_access"> | null | undefined,
-): boolean {
+export function mayCreateCourses(user: CreatorFlag): boolean {
   return user?.course_access === true;
 }
 
-/**
- * Throw 403 unless this person may use courses.
- *
- * The refusal carries no detail, as its predecessor did not: a caller reaching
- * a course action without access has either forged the request or kept a stale
- * form open, and neither wants an explanation of what is missing.
- */
-export function requireCourseAccess(
-  user: Pick<typeof users.$inferSelect, "course_access"> | null | undefined,
-): void {
-  if (!mayUseCourses(user)) {
+/** Throw 403 unless this person may create courses. */
+export function requireCourseCreation(user: CreatorFlag): void {
+  if (!mayCreateCourses(user)) {
     throw new Response("Forbidden", { status: 403 });
   }
+}
+
+/**
+ * Whether this person may run a course in which they hold `role`.
+ *
+ * An instructor may. A convenor may while they may still create courses.
+ * A collaborator, or no standing at all (`null`), may not.
+ */
+export function mayRunCourse(user: CreatorFlag, role: CourseRole | null): boolean {
+  if (!user) return false;
+  if (role === "instructor") return true;
+  if (role === "convenor") return mayCreateCourses(user);
+  return false;
+}
+
+/** Throw 403 unless this person may run a course in which they hold `role`. */
+export function requireCourseRunning(user: CreatorFlag, role: CourseRole | null): void {
+  if (!mayRunCourse(user, role)) {
+    throw new Response("Forbidden", { status: 403 });
+  }
+}
+
+/**
+ * Throw 403 when `kind` is a course and its owner may no longer run it, so
+ * that someone whose instructor access was removed changes nobody's place in
+ * it. An ordinary site needs its owner and nothing more.
+ */
+export function requireOwnerRunsCourse(user: CreatorFlag, kind: string): void {
+  if (kind === "course") requireCourseRunning(user, "convenor");
 }

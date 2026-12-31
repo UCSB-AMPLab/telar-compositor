@@ -4,7 +4,7 @@
  * Used by both server-side (i18next.server.ts) and client-side (i18next.client.ts)
  * setup to keep language configuration in one place.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 export const supportedLanguages = ["en", "es"] as const;
@@ -38,5 +38,6 @@ export const namespaces = [
   "release-notes",
   "course",
   "contributions",
+  "admin",
 ] as const;
 

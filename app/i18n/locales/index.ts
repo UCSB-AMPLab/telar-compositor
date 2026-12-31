@@ -4,7 +4,7 @@
  * than fetching them. A namespace file on disk is only live once it appears
  * both here and in `config.ts`'s `namespaces` list.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import type { Resource } from "i18next";
@@ -33,6 +33,7 @@ import enProjectSwitcher from "./en/project_switcher.json";
 import enReleaseNotes from "./en/release-notes.json";
 import enCourse from "./en/course.json";
 import enContributions from "./en/contributions.json";
+import enAdmin from "./en/admin.json";
 
 import esAccount from "./es/account.json";
 import esCommon from "./es/common.json";
@@ -58,6 +59,7 @@ import esProjectSwitcher from "./es/project_switcher.json";
 import esReleaseNotes from "./es/release-notes.json";
 import esCourse from "./es/course.json";
 import esContributions from "./es/contributions.json";
+import esAdmin from "./es/admin.json";
 
 export default {
   en: {
@@ -85,6 +87,7 @@ export default {
     "release-notes": enReleaseNotes,
     course: enCourse,
     contributions: enContributions,
+    admin: enAdmin,
   },
   es: {
     account: esAccount,
@@ -111,5 +114,6 @@ export default {
     "release-notes": esReleaseNotes,
     course: esCourse,
     contributions: esContributions,
+    admin: esAdmin,
   },
 } satisfies Resource;

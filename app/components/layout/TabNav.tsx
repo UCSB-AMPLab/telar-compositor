@@ -12,7 +12,7 @@
  * rather than a row of per-content-type accent tints.
  *
  * The Course tab is offered only where there is a course to run and the
- * session has answered the course password; both are decided in the shell
+ * person may run it; both are decided in the shell
  * loader, since neither is knowable in the browser. The Publish tab is hidden
  * from callers with no publishing role (`useIsPublisher`, the same gate the
  * publish action's server side enforces); Start is always visible. Save
@@ -25,7 +25,7 @@
  * (structural) operations, distinct from the per-field undo inside text
  * editors.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { useEffect, useRef, useState } from "react";

@@ -9,7 +9,7 @@
  * deletion actually succeeds end-to-end for this scenario, not that a
  * mock was called.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -168,5 +168,80 @@ describe("delete-account: a solo student with an instructor row on their site", 
     // The user row survives — the gate actually held.
     const remaining = await db.select().from(users).where(eq(users.id, convenor));
     expect(remaining).toHaveLength(1);
+  });
+});
+
+describe("delete-account: applications for instructor access", () => {
+  it("a deleted account takes its applications with it", async () => {
+    const person = await seedUser();
+    const other = await seedUser();
+    const now = new Date().toISOString();
+    for (const [userId, status] of [
+      [person, "withdrawn"],
+      [person, "waiting"],
+      [other, "waiting"],
+    ] as const) {
+      await db.insert(schema.instructor_applications).values({
+        user_id: userId,
+        name: "Applicant",
+        email: "applicant@example.org",
+        plan: "A seminar.",
+        language: "en",
+        status,
+        created_at: now,
+      });
+    }
+
+    const res = await post(person, { intent: "delete-account" });
+    expect((res as Response).status).toBe(302);
+
+    // The row stays as a tombstone, so the cascade never fires; the
+    // applications are gone because the action deletes them.
+    const tomb = await db.select().from(users).where(eq(users.id, person));
+    expect(tomb[0].deleted_at).not.toBeNull();
+    const mine = await db
+      .select()
+      .from(schema.instructor_applications)
+      .where(eq(schema.instructor_applications.user_id, person));
+    expect(mine).toHaveLength(0);
+    const theirs = await db
+      .select()
+      .from(schema.instructor_applications)
+      .where(eq(schema.instructor_applications.user_id, other));
+    expect(theirs).toHaveLength(1);
+  });
+});
+
+describe("delete-account: the request from telar.org the access answered", () => {
+  const given = (administrator: number, subject: number, requestRef: string | null, action = "access_given") =>
+    memory.raw
+      .prepare("INSERT INTO admin_actions (administrator_id, action, subject_type, subject_ref, outcome, request_ref, created_at) VALUES (?, ?, 'user', ?, 'done', ?, '2026-05-01T00:00:00Z')")
+      .run(administrator, action, String(subject), requestRef);
+  const entries = () =>
+    memory.raw.prepare("SELECT subject_ref, action, request_ref, created_at FROM admin_actions ORDER BY id").all() as Array<{
+      subject_ref: string; action: string; request_ref: string | null; created_at: string;
+    }>;
+
+  it("clears the reference on that account's entry, keeps the entry, and leaves another account's alone", async () => {
+    const admin = await seedUser();
+    const person = await seedUser();
+    const other = await seedUser();
+    given(admin, person, "telar:abc");
+    given(admin, other, "telar:def");
+
+    expect(((await post(person, { intent: "delete-account" })) as Response).status).toBe(302);
+
+    expect(entries()).toEqual([
+      { subject_ref: String(person), action: "access_given", request_ref: null, created_at: "2026-05-01T00:00:00Z" },
+      { subject_ref: String(other), action: "access_given", request_ref: "telar:def", created_at: "2026-05-01T00:00:00Z" },
+    ]);
+  });
+
+  it("leaves other entries about the account as they are", async () => {
+    const admin = await seedUser();
+    const person = await seedUser();
+    given(admin, person, "r1", "access_removed");
+    expect(((await post(person, { intent: "delete-account" })) as Response).status).toBe(302);
+    expect(entries()).toMatchObject([{ action: "access_removed", request_ref: "r1" }]);
   });
 });

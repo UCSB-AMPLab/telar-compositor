@@ -10,12 +10,13 @@
  * then fail its next save. What survives is their GitHub name and login,
  * which are the name the history shows and are public on GitHub in any case.
  * Everything else is cleared: their GitHub account id (so signing in again
- * makes a new account), email, plan, tokens, preferences and course access.
+ * makes a new account), email, plan, tokens, preferences, course access and any
+ * suspension.
  *
  * A tombstone can never be a member again: migration 0057 refuses any
  * membership that names it, whichever route writes it.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -43,6 +44,12 @@ export function tombstoneAccount(db: any, userId: number, now: string) {
       access_token_expires_at: EXPIRED,
       refresh_token_expires_at: EXPIRED,
       course_access: false,
+      admin_since: null,
+      admin_added_by: null,
+      suspended_at: null,
+      suspended_by: null,
+      suspension_reason: null,
+      sessions_from: null,
       ui_locale: null,
       last_seen_release: null,
       created_at: null,
@@ -50,9 +57,4 @@ export function tombstoneAccount(db: any, userId: number, now: string) {
       deleted_at: now,
     })
     .where(and(eq(users.id, userId), isNull(users.deleted_at)));
-}
-
-/** The condition every write to a live account's own row carries. */
-export function liveAccount(userId: number) {
-  return and(eq(users.id, userId), isNull(users.deleted_at));
 }

@@ -8,7 +8,7 @@
  * Each case renders the real component over a real Y.Doc and a provider whose
  * sync the test controls. The collaboration context is the only thing mocked.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import React, { useState } from "react";
@@ -275,6 +275,8 @@ describe("the settings save", () => {
     render(<Stub initialEntries={["/config"]} />);
     const save = (await screen.findByText("save")).closest("button") as HTMLButtonElement;
     sync(firstProvider);
+    // The form opens once the page has seen the document arrive.
+    await waitFor(() => expect(save.matches(":disabled")).toBe(false));
     fireEvent.click(save);
     await waitFor(() => expect(first.getMap<unknown>("config").get("lang")).toBe("en"));
     expect(String(first.getMap<unknown>("config").get("title"))).toBe("Site");
@@ -320,6 +322,8 @@ describe("a settings field changed while the save is on its way", () => {
     const config = doc.getMap<unknown>("config");
     const field = () => container.querySelector('input[name="collection_mode"]') as HTMLInputElement;
     expect(field().value).toBe("true");
+    // The form opens once the page has seen the document arrive.
+    await waitFor(() => expect(save.matches(":disabled")).toBe(false));
     fireEvent.click(save);
     fireEvent.click(field().parentElement!.querySelector('[role="switch"]')!);
     expect(field().value).toBe("false");

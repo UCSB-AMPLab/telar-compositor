@@ -20,13 +20,18 @@
  * select order — a query selecting two columns of the same name would
  * collide, so joins that alias duplicate names are outside this shim.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync as Database } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Asked of Node, not imported: Node 22 leaves the module out of its list, and
+// Vite then refuses the import in a jsdom test.
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+type DatabaseSync = Database;
 
 const migrationsDir = join(
   dirname(fileURLToPath(import.meta.url)),

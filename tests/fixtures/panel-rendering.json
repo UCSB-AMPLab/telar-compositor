@@ -1,7 +1,7 @@
 {
-  "framework_commit": "93c70bdd7085becdbbf4166f32b2e1837a4a7642",
-  "markdown_version": "3.10.3",
-  "pandas_version": "3.0.5",
+  "framework_commit": "e853edb78db28a784bb048582ead5619f4adb324",
+  "markdown_version": "3.11",
+  "pandas_version": "3.0.6",
   "base_url": "/telar",
   "glossary": {
     "IIIF": "International Image Interoperability Framework",

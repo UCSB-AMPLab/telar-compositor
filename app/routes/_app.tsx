@@ -32,7 +32,7 @@
  * not a redirect: the loader reports `releaseUnknown` and Publish opens with
  * its button disabled (the publish action refuses on the same reading).
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,6 +43,7 @@ import { authMiddleware, userContext } from "~/middleware/auth.server";
 import { handoffRedirectMiddleware } from "~/middleware/handoff.server";
 import { WelcomeModal } from "~/components/features/site-status/WelcomeModal";
 import { readOwnRepoAccess } from "~/lib/own-repo-access.server";
+import { reportRefused } from "~/lib/load-report";
 import { SiteChangedWatcher } from "~/components/features/site-status/SiteChangedNotice";
 import { PageSiteProvider } from "~/lib/page-site";
 import { SiteStatusProvider } from "~/components/features/site-status/SiteStatusProvider";
@@ -52,6 +53,7 @@ import { projects, project_config, project_members, project_invites, users, stor
 import { idList } from "~/lib/id-list.server";
 import { assignPresenceColor, hasCourseStanding, listableProjects } from "~/lib/membership.server";
 import { isPublishingRole } from "~/lib/publishing-roles";
+import { isAdministrator } from "~/lib/roles.server";
 import { isLegacyInviteToken } from "~/lib/join-codes.server";
 import { isHandoffSite, readLoaderSite } from "~/lib/active-project.server";
 import { decrypt } from "~/lib/crypto.server";
@@ -62,7 +64,6 @@ import { deriveUpgradeAwaitsConvenor, standingFromLatest } from "~/lib/upgrade-g
 import { shouldShowReleaseNote, shouldShowWorkflowsModal } from "~/lib/release-notes";
 import { Header } from "~/components/layout/Header";
 import { CollaborationProvider, useCollaborationContext, useSetAwarenessLocation } from "~/hooks/use-collaboration";
-import { ToastProvider } from "~/hooks/use-toast";
 import { PublishFreezeModal } from "~/components/ui/PublishFreezeModal";
 import { UpgradeFreezeModal } from "~/components/ui/UpgradeFreezeModal";
 import { CollaborationSidebar } from "~/components/features/collaboration/CollaborationSidebar";
@@ -71,7 +72,7 @@ import { BugReportPanel } from "~/components/features/bug-report/BugReportPanel"
 import { WhatsNewModal } from "~/components/features/release/WhatsNewModal";
 import { WorkflowsPermissionModal } from "~/components/features/upgrade/WorkflowsPermissionModal";
 import { TabNav } from "~/components/layout/TabNav";
-import { mayUseCourses } from "~/lib/course-gate.server";
+import { mayRunCourse } from "~/lib/course-gate.server";
 import { DocsDrawer } from "~/components/features/start/DocsDrawer";
 import { isDocId, type DocId } from "~/lib/docs-content";
 import { Footer } from "~/components/layout/Footer";
@@ -123,6 +124,18 @@ async function readLoaderRelease(
   if (warm || !onVersionChecked) return warm;
   const token = await decrypt(encryptedToken, env.ENCRYPTION_KEY);
   return readLatestTag(token, Date.now(), env.TELAR_RELEASE_TAG);
+}
+
+/**
+ * The role the person holds in the course `project` is, or belongs to; null
+ * when `project` names no course or the person is not a member of it.
+ */
+function roleInCourseOf(
+  memberships: ReadonlyArray<{ id: number; userRole: Parameters<typeof mayRunCourse>[1] }>,
+  project: { id: number; kind: string; parent_project_id: number | null },
+) {
+  const courseId = project.kind === "course" ? project.id : project.parent_project_id;
+  return memberships.find((p) => p.id === courseId)?.userRole ?? null;
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {
@@ -197,10 +210,11 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // Whether to offer the Course tab. The screen is reachable only from here,
   // so without it a course could be created and then never run.
   //
-  // Two conditions, and the gate is one of them because `/course` answers a
-  // locked session with a bare 403: a tab that led there would be a dead end,
-  // and the password is answered on the create-site form, not on the wall it
-  // would put up. The other is that there is a course to run — the active
+  // Two conditions, and the right to run the course is one of them because
+  // `/course` answers anyone else with a bare 403: a tab that led there would
+  // be a dead end. Staff hold it through their `instructor` row alone; a
+  // convenor also needs to be allowed to create courses. The other is that
+  // there is a course to run — the active
   // project either IS one, or is a site enrolled in one, which is the same
   // pair of cases the screen itself resolves.
   let showCourseTab = false;
@@ -262,7 +276,9 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       repoFullName = project.github_repo_full_name || null;
 
       // Whether the caller is staff of the course the site belongs to.
-      showCourseTab = mayUseCourses(user) && hasCourseStanding(userProjects, project);
+      showCourseTab =
+        hasCourseStanding(userProjects, project) &&
+        mayRunCourse(user, roleInCourseOf(userProjects, project));
 
       // The rest of the layout's reads go out in one round trip. A failure
       // here fails them all and leaves the page to render without them; the
@@ -448,6 +464,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
           github_login: user.github_login,
           github_name: user.github_name,
           github_email: user.github_email,
+          administrator: isAdministrator(user),
         },
         headDiverged: false,
         checkFailed: false,
@@ -544,6 +561,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   } catch (err) {
     // Re-throw redirects (they are Responses, not Errors)
     if (err instanceof Response) throw err;
+    reportRefused(context.cloudflare, err);
     // Fail open — don't block the user on GitHub API errors
     headDiverged = false;
     checkFailed = false;
@@ -562,6 +580,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       github_login: user.github_login,
       github_name: user.github_name,
       github_email: user.github_email,
+      administrator: isAdministrator(user),
     },
     headDiverged,
     checkFailed,
@@ -780,7 +799,6 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     >
       <PageSiteProvider activeProjectId={activeProjectId}>
       <SiteStatusProvider>
-      <ToastProvider>
       <SyncReviewProvider canReview={userRole === "convenor"} coordinatorName={loaderData.coordinatorName ?? null}>
         <NavigationOverlay />
         <LocationAwarenessSync />
@@ -919,7 +937,6 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
           projectId={activeProjectId ?? undefined}
         />
       </SyncReviewProvider>
-      </ToastProvider>
       </SiteStatusProvider>
       </PageSiteProvider>
     </CollaborationProvider>

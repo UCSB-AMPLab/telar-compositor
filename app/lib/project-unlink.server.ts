@@ -2,7 +2,7 @@
  * project-unlink.server — deletes a project and everything that depends on
  * it when its owner unlinks the repository from the onboarding wizard.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { eq, inArray } from "drizzle-orm";
@@ -24,6 +24,7 @@ import {
 } from "~/db/schema";
 import { contributionDeletes, orphanedStaffDelete } from "~/lib/import.server";
 import type { StaffCopy } from "~/lib/import.server";
+import { siteDeleted } from "~/lib/stat-writes";
 
 /**
  * Cascade-delete every row that depends on `projectId`, in dependency order:
@@ -90,6 +91,7 @@ export async function unlinkProjectCascade(
     db.delete(project_members).where(eq(project_members.project_id, projectId)),
     db.delete(project_invites).where(eq(project_invites.project_id, projectId)),
     db.delete(activity_log).where(eq(activity_log.project_id, projectId)),
+    ...siteDeleted(db, projectId),
     db.delete(projects).where(eq(projects.id, projectId)),
   );
 
