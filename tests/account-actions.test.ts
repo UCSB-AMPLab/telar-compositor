@@ -10,7 +10,7 @@
  * RouterContext stub; assert on the recorded mock calls and the action's
  * return value.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -122,6 +122,8 @@ vi.mock("~/lib/db.server", () => ({
         where: vi.fn(async () => mocks.dbSelectMock()),
       })),
     })),
+    // The account is not suspended.
+    all: vi.fn(async () => []),
     batch: mocks.dbBatchMock,
   })),
 }));
@@ -539,7 +541,7 @@ describe("/account action — delete-account intent", () => {
     mocks.deleteProjectCascadeMock.mockResolvedValue([]);
   });
 
-  it("happy path: race-guard sees 0 convened projects → batch(4) → 302 redirect + Set-Cookie", async () => {
+  it("happy path: race-guard sees 0 convened projects → one batch → 302 redirect + Set-Cookie", async () => {
     // Two sequential SELECTs: race-guard (collab-only) → []; then
     // solo-cascade scan → also []. Both return empty so the action skips
     // straight to the user-row batch.
@@ -558,13 +560,15 @@ describe("/account action — delete-account intent", () => {
     // Set-Cookie is whatever destroySession returned.
     expect(r.headers.get("Set-Cookie")).toContain("Max-Age=0");
 
-    // batch called exactly once with four operations: the withdrawals, the
-    // memberships, the redemption attempts, and the account row made a tombstone.
+    // batch called exactly once with nine operations: the withdrawals, the
+    // memberships, the redemption attempts, the person's applications, the
+    // request the account's access answered, the three for the
+    // permanent counts, and the account row made a tombstone.
     expect(mocks.dbBatchMock).toHaveBeenCalledTimes(1);
     const ops = (mocks.dbBatchMock.mock.calls[0] as unknown as [
       Array<{ toSQL: () => { sql: string } }>,
     ])[0];
-    expect(ops).toHaveLength(4);
+    expect(ops).toHaveLength(9);
 
     expect(mocks.destroySessionMock).toHaveBeenCalledTimes(1);
   });
@@ -655,7 +659,7 @@ describe("/account action — delete-account intent", () => {
     const ops = (mocks.dbBatchMock.mock.calls[0] as unknown as [
       Array<{ toSQL: () => { sql: string } }>,
     ])[0];
-    expect(ops).toHaveLength(4);
+    expect(ops).toHaveLength(9);
 
     // The withdrawals read the memberships, so they come before the delete;
     // the memberships go before the row is marked, since migration 0057
@@ -664,7 +668,15 @@ describe("/account action — delete-account intent", () => {
     expect(ops[0].toSQL().sql).toMatch(/insert into repo_access_withdrawals/i);
     expect(ops[1].toSQL().sql).toMatch(/delete from project_members/i);
     expect(ops[2].toSQL().sql).toMatch(/delete from code_redemption_attempts/i);
-    expect(ops[3].toSQL().sql).toMatch(/^update users$/i);
+    expect(ops[3].toSQL().sql).toMatch(/delete from instructor_applications/i);
+    // The access given to the account stops naming the request it answered.
+    expect(ops[4].toSQL().sql).toMatch(/^update "?admin_actions"?/i);
+    // The deletion is recorded while the account still reads as live, and the
+    // permanent counts stop naming it.
+    expect(ops[5].toSQL().sql).toMatch(/insert into stat_events/i);
+    expect(ops[6].toSQL().sql).toMatch(/^update stat_days$/i);
+    expect(ops[7].toSQL().sql).toMatch(/^update stat_events$/i);
+    expect(ops[8].toSQL().sql).toMatch(/^update users$/i);
     for (const op of ops) expect(op.toSQL().sql).not.toMatch(/activity_log/i);
   });
 

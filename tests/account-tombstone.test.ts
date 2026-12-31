@@ -8,7 +8,7 @@
  * door a live account has to staying shut on the tombstone: signing in, an
  * old cookie, an invite by username, and any membership at all.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -249,6 +249,8 @@ describe("deleting an account with credit on someone else's site", () => {
     expect(row.encrypted_refresh_token).toBe("");
     expect(new Date(row.access_token_expires_at).getTime()).toBe(0);
     expect(row.course_access).toBe(false);
+    expect(row.admin_since).toBeNull();
+    expect(row.admin_added_by).toBeNull();
     expect(row.ui_locale).toBeNull();
     expect(await roleOn(s.site, s.leaver)).toBeNull();
   });
@@ -274,6 +276,59 @@ describe("deleting an account with credit on someone else's site", () => {
     expect(former!.kinds.steps).toMatchObject({ added: 1, edited: 1, words: 40 });
     expect(former!.editingSeconds).toBe(600);
     expect(record.members.find((m) => m.userId === s.owner)?.former).toBe(false);
+  });
+});
+
+describe("a deletion asked for by a person who is suspended meanwhile", () => {
+  const suspend = (id: number) => db.update(users).set({ suspended_at: "2026-12-20T00:00:00.000Z" }).where(eq(users.id, id));
+  /** The suspension lands with the deletion of the first of the person's sites. */
+  const suspendWithTheFirstSite = (id: number) => memory.raw.exec(`CREATE TRIGGER suspend_meanwhile AFTER DELETE ON projects
+    BEGIN UPDATE users SET suspended_at = '2026-12-20T00:00:00.000Z' WHERE id = ${id}; END`);
+  const expectRefused = (answer: unknown) => {
+    expect(answer).toBeInstanceOf(Response);
+    expect((answer as Response).headers.get("Location")).toBe("/signin?reason=suspended");
+    expect((answer as Response).headers.get("Set-Cookie")).toMatch(/^__compositor_session=;/);
+  };
+
+  it("deletes nothing when the suspension came first", async () => {
+    const s = await seedLeaverWithCredit();
+    const own = await seedProject(s.leaver, "site");
+    await suspend(s.leaver);
+
+    expectRefused(await deleteAccount(s.leaver));
+
+    const [row] = await db.select().from(users).where(eq(users.id, s.leaver));
+    expect(row).toMatchObject({ deleted_at: null, github_id: s.githubId, suspended_at: "2026-12-20T00:00:00.000Z" });
+    expect(await roleOn(s.site, s.leaver)).toBe("collaborator");
+    expect(await roleOn(own, s.leaver)).toBe("convenor");
+  });
+
+  it("deletes nothing more when it comes while a site of theirs is being deleted", async () => {
+    const s = await seedLeaverWithCredit();
+    const own = [await seedProject(s.leaver, "site"), await seedProject(s.leaver, "site")];
+    suspendWithTheFirstSite(s.leaver);
+
+    expectRefused(await deleteAccount(s.leaver));
+
+    expect((await db.select().from(projects).where(eq(projects.user_id, s.leaver))).map((p) => p.id)).toEqual([own[1]]);
+    // Whoever has the deleted site open is told, and nobody on the other one.
+    expect(doCalls).toContain(`${own[0]}:/notify-deleted:null`);
+    expect(doCalls).not.toContain(`${own[1]}:/notify-deleted:null`);
+    const [row] = await db.select().from(users).where(eq(users.id, s.leaver));
+    expect(row).toMatchObject({ deleted_at: null, github_id: s.githubId });
+    expect(await roleOn(s.site, s.leaver)).toBe("collaborator");
+  });
+
+  it("keeps the account when it comes with the last of their sites", async () => {
+    const s = await seedLeaverWithCredit();
+    const own = await seedProject(s.leaver, "site");
+    suspendWithTheFirstSite(s.leaver);
+
+    expectRefused(await deleteAccount(s.leaver));
+
+    const [row] = await db.select().from(users).where(eq(users.id, s.leaver));
+    expect(row).toMatchObject({ deleted_at: null, github_id: s.githubId });
+    expect(await roleOn(s.site, s.leaver)).toBe("collaborator");
   });
 });
 

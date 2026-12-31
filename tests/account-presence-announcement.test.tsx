@@ -9,7 +9,7 @@
  * in-memory loader and an action that answers as the presence-colour intent
  * does.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -48,6 +48,7 @@ function snapshot() {
     collaboratorCount: 0,
     installations: [],
     installAppUrl: "https://github.com/apps/x/installations/new",
+    teach: { hasAccess: false, application: null },
     uiLocale: "en",
     nowMs: 0,
     removeProjectId: null,

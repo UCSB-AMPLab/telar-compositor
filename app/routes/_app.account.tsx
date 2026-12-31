@@ -22,9 +22,11 @@
  * notifies the project's Durable Object so anyone editing in real time
  * gets dropped cleanly rather than finding out by silent failure.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
+import { SUSPENDED_SIGN_IN } from "~/lib/account-state.server";
+import { deleteSoloSites } from "~/lib/solo-sites.server";
 import { tombstoneAccount } from "~/lib/account-tombstone.server";
 import { useEffect, useState } from "react";
 import { redirect, useFetcher } from "react-router";
@@ -34,7 +36,7 @@ import type { Route } from "./+types/_app.account";
 import { userContext } from "~/middleware/auth.server";
 import { getLocale } from "~/i18n/i18next.server";
 import { getDb } from "~/lib/db.server";
-import { decrypt } from "~/lib/crypto.server";
+import { readInstallations } from "~/lib/github-installations.server";
 import { createSessionStorage } from "~/lib/session.server";
 import { readLoaderSite } from "~/lib/active-project.server";
 import {
@@ -49,6 +51,8 @@ import {
 } from "~/lib/membership.server";
 import { deleteProjectCascade } from "~/lib/import.server";
 import { redeemAsStaff } from "~/lib/join-codes.server";
+import { deleteApplicationsOf, latestApplicationQuery } from "~/lib/applications.server";
+import { readTeachCard } from "~/lib/teach-card.server";
 import {
   courseDisplayName,
   courseNamesOf,
@@ -60,10 +64,6 @@ import {
   notifyProjectDeleted,
 } from "~/lib/course-membership.server";
 import {
-  listUserInstallations,
-  type Installation,
-} from "~/lib/github.server";
-import {
   project_members,
   projects,
   users,
@@ -74,6 +74,7 @@ import {
   ConnectedSitesCard,
   type ConnectedSitesProject,
 } from "~/components/features/account/ConnectedSitesCard";
+import { TeachCard } from "~/components/features/account/TeachCard";
 import { GitHubAccessCard } from "~/components/features/account/GitHubAccessCard";
 import { DangerZoneCard } from "~/components/features/account/DangerZoneCard";
 import {
@@ -84,6 +85,8 @@ import { DeleteConfirmationModal } from "~/components/ui/DeleteConfirmationModal
 import { useToast } from "~/hooks/use-toast";
 import { getFromCollaborationDO, makeInternalMarkerHeaders } from "~/lib/internal-marker.server";
 import { recordWithdrawals } from "~/lib/repo-access-withdrawals.server";
+import { personDeleted } from "~/lib/stat-writes";
+import { forgetRequestsOf } from "~/lib/admin-record.server";
 
 export const handle = { i18n: ["common", "account"] };
 
@@ -149,7 +152,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   ];
   const stats = projectStatsReads(db, user.id, memberships);
   // Everything the page reads goes out in one round trip.
-  const [presenceRows, courseRows, ...statsAnswers] = await db.batch([
+  const [presenceRows, courseRows, applicationRows, ...statsAnswers] = await db.batch([
     // The user's current presence colour, from any of their project_members
     // rows: setUserPresenceColor writes through to all rows so the value is
     // consistent — `limit(1)` is sufficient.
@@ -159,6 +162,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       .where(eq(project_members.user_id, user.id))
       .limit(1),
     courseNamesQuery(db, courseIds),
+    latestApplicationQuery(db, user.id),
     ...stats.reads,
   ]);
   const currentPresenceColor = presenceRows[0]?.presence_color ?? null;
@@ -215,34 +219,14 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // GitHub access — read-only summary. GitHub API failure is a soft
   // error: render empty installations array so the reinstall CTA in
   // the empty state stays reachable (graceful degradation).
-  let installations: Installation[] = [];
-  try {
-    const token = await decrypt(
-      user.encrypted_access_token,
-      env.ENCRYPTION_KEY,
-    );
-    const result = await listUserInstallations(token);
-    // /user/installations returns every installation the token can reach,
-    // including personal-account installations owned by OTHER users when
-    // they've shared a repo with the current user. The GitHub access card
-    // is meant to show what THIS user can manage, so drop other users'
-    // personal installations. Organization installations stay (they're
-    // shared by nature; we can't tell admin-vs-member without extra
-    // /user/memberships/orgs/{org} calls, and a non-admin "Manage" link
-    // still points to a useful GitHub UI).
-    installations = result.installations.filter(
-      (inst) =>
-        inst.target_type === "Organization" ||
-        inst.account.login === user.github_login,
-    );
-  } catch {
-    // Swallow — never log token. Empty list keeps the page functional.
-  }
+  const installations = await readInstallations(user, env.ENCRYPTION_KEY);
 
   // installAppUrl: reuse the env-derived pattern already in use by
   // the onboarding flow (StepConnect.tsx:279 / 448 + onboarding.tsx
   // loader). Never hardcode.
   const installAppUrl = `https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new`;
+
+  const teach = await readTeachCard(db, user, request, uiLocale, applicationRows[0] ?? null);
 
   return {
     user: {
@@ -261,6 +245,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     collaboratorCount,
     installations,
     installAppUrl,
+    teach,
     uiLocale,
     // Server-determined "now" for ConnectedSitesCard's relative-time
     // formatter. Without this, SSR and client hydration call
@@ -330,6 +315,13 @@ async function joinCourseAsStaff(
     console.error("joinCourseAsStaff failed:", err);
     return { state: "error" };
   }
+}
+
+/** Signs a suspended person out, to the page that says why. */
+async function endSuspendedSession(request: Request, env: Env): Promise<Response> {
+  const sessionStorage = createSessionStorage(env.SESSION_SECRET);
+  const session = await sessionStorage.getSession(request.headers.get("Cookie"));
+  return redirect(SUSPENDED_SIGN_IN, { headers: { "Set-Cookie": await sessionStorage.destroySession(session) } });
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -424,17 +416,8 @@ export async function action({ request, context }: Route.ActionArgs) {
     // helper BEFORE the user-row batch — if any cascade rejects, the
     // exception propagates and the user batch never runs (no partial
     // wipe of the user account if a project cascade fails).
-    const soloProjects = await db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(eq(projects.user_id, user.id));
-    // A course among them is detached from its sites first; a detach that
-    // fails throws here, like a cascade that fails, so the account is never
-    // deleted over a course that was not.
-    for (const p of soloProjects) {
-      await detachCourseChildren(db, env, p.id);
-      await evictMembers(env, await deleteProjectCascade(db, p.id));
-    }
+    const soloSites = await deleteSoloSites(db, env, user.id);
+    if (soloSites === null) return endSuspendedSession(request, env);
 
     // One transaction. The memberships go, with the repository access each
     // held recorded for withdrawal, and the redemption attempts, which
@@ -456,13 +439,19 @@ export async function action({ request, context }: Route.ActionArgs) {
       db
         .delete(code_redemption_attempts)
         .where(eq(code_redemption_attempts.user_id, user.id)),
+      deleteApplicationsOf(db, user.id),
+      // The access given to this account no longer names the request from
+      // telar.org it answered; the entry stays as history.
+      forgetRequestsOf(db, user.id),
+      // Before the tombstone, while the account still reads as live. The
+      // person's permanent counts stay, and stop naming them.
+      ...personDeleted(db, user.id),
       tombstoneAccount(db, user.id, new Date().toISOString()),
     ]);
 
-    // Best-effort, after D1 has settled the deletion: the solo projects are
-    // gone, so every socket on them is closed; on the rest only this person's.
-    const soloIds = new Set(soloProjects.map((p) => p.id));
-    for (const projectId of soloIds) await notifyProjectDeleted(env, projectId);
+    // Best-effort, after D1 has settled the deletion: this person's sockets on
+    // other people's sites. `deleteSoloSites` sent the notice for their own.
+    const soloIds = new Set(soloSites);
     await evictMembers(
       env,
       deletedMemberships
@@ -620,6 +609,7 @@ export default function AccountPage({ loaderData }: Route.ComponentProps) {
     collaboratorCount,
     installations,
     installAppUrl,
+    teach,
     uiLocale,
     nowMs,
     removeProjectId,
@@ -863,6 +853,8 @@ export default function AccountPage({ loaderData }: Route.ComponentProps) {
         onOpenDeleteProject={openDeleteProject}
         removeProjectId={removeProjectId}
       />
+
+      <TeachCard info={teach} />
 
       <JoinCourseCard />
 

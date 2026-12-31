@@ -15,7 +15,7 @@
  * Both derivations MUST NOT introduce a new DB query — the existing
  * projectRows call is the single source of truth.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -82,13 +82,16 @@ vi.mock("~/lib/import.server", () => ({
 vi.mock("~/lib/db.server", () => ({
   // The loader's only direct query is `db.select(...).from(project_members)
   // .where(...).limit(1)` for the presence colour, sent in a batch whose first
-  // answer is its rows: [] so currentPresenceColor falls back to null.
+  // answer is its rows: [] so currentPresenceColor falls back to null. The
+  // batch also carries the course names and the latest application (the
+  // `orderBy` chain), each answered with no rows.
   getDb: vi.fn(() => ({
-    batch: vi.fn(async () => [[], []]),
+    batch: vi.fn(async () => [[], [], []]),
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
           limit: vi.fn(async () => []),
+          orderBy: vi.fn(() => ({ limit: vi.fn(async () => []) })),
         })),
       })),
     })),
