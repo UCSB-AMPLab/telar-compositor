@@ -4,7 +4,7 @@
  * Secrets are set via `wrangler secret put` or `.dev.vars` for local dev.
  * See wrangler.jsonc for binding names.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 declare interface Env {
@@ -45,6 +45,19 @@ declare interface Env {
   COLLABORATION: DurableObjectNamespace;
 
   /**
+   * Durable Object namespace for the load counter: one object for the whole
+   * service. Optional because nothing an author does may depend on it.
+   */
+  LOAD?: DurableObjectNamespace<import("../../workers/load-counter").LoadCounter>;
+
+  /**
+   * The showcase service's private entry point: requests and projects sent
+   * from telar.org. Optional because an installation without the service
+   * leaves them out.
+   */
+  SHOWCASE?: import("../lib/showcase.server").ShowcaseService;
+
+  /**
    * The deployed version's identity, from Wrangler's `version_metadata`
    * binding. Optional because a configuration without the binding is a
    * configuration the code still has to run under: the diagnostic reports a
@@ -52,15 +65,15 @@ declare interface Env {
    */
   CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string };
 
+  /**
+   * Incoming webhook for notices to the team: a secret. Absent or empty, no
+   * notice is sent and everything else works.
+   */
+  SLACK_WEBHOOK_URL?: string;
+
+  /** This deployment's own address, for links in notices sent outside a request. */
+  COMPOSITOR_URL?: string;
+
   /** Optional password gate for collaboration features (omit or empty to disable) */
   COLLAB_GATE?: string;
-
-
-  /**
-   * Password admitting a session to the course feature — creating and
-   * running courses, never joining one. Set on staging, absent in
-   * production: an absent or empty value is the closed state, so no
-   * session can unlock the feature on a deployment that has not been
-   * given a password. Read only by `app/lib/course-gate.server.ts`.
-   */
 }

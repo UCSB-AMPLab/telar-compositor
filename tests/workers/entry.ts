@@ -4,8 +4,8 @@
  * `wrangler.jsonc` names `workers/app.ts` as `main`, and that file imports
  * `virtual:react-router/server-build` — a module the app's Vite build creates
  * and nothing else can resolve, so it cannot be the entry inside workerd. This
- * file stands in: it re-exports the real Durable Object class, so the class
- * `wrangler.jsonc`'s `v1` migration declares is the class under test, and it
+ * file stands in: it re-exports the real Durable Object classes, so the classes
+ * `wrangler.jsonc`'s migrations declare are the classes under test, and it
  * carries the one route the tests need — the `/ws/:projectId` upgrade forward
  * that `workers/app.ts` performs.
  *
@@ -30,12 +30,13 @@
  * this entry for that combination would therefore not be testing what
  * production does; there is no such test here for that reason.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { parseCanonicalProjectId } from "../../workers/auth";
 
 export { ProjectCollaborationDO } from "../../workers/collaboration";
+export { LoadCounter } from "../../workers/load-counter";
 
 export default {
   // Both parameters are stated rather than inferred from the `satisfies` below,

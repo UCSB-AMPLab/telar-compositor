@@ -12,7 +12,7 @@
  * document. For the resident case the instance's cached generation is advanced
  * too, and the document rebuilt, which is what `/reset` does inside its gate.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi } from "vitest";
@@ -310,6 +310,7 @@ describe("a socket carries the generation it was admitted under", () => {
       awarenessUpdate: expect.any(Uint8Array),
       awarenessUpdatedAt: expect.any(Number),
       membershipCheckedAt: expect.any(Number),
+      load: expect.any(Object),
     });
   });
 
