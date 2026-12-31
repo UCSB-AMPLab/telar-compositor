@@ -19,7 +19,7 @@
  * load, and a message applies nothing. No client is ever told to discard its
  * document on the authority of a number nothing read.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

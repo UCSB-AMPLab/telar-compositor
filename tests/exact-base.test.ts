@@ -19,7 +19,7 @@
  * is pending on either side. That pending check is a property of these
  * round-trip fixtures, not a rule about documents in general.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

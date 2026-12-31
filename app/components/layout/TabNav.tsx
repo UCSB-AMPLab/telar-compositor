@@ -25,7 +25,7 @@
  * (structural) operations, distinct from the per-field undo inside text
  * editors.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { useEffect, useRef, useState } from "react";

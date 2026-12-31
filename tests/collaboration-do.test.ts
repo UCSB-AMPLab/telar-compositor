@@ -20,7 +20,7 @@
  * `cloudflare:workers` so DurableObject is a plain class and the DO
  * receives the test ctx/env via super().
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

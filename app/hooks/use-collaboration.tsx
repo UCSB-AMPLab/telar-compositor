@@ -10,7 +10,7 @@
  * disconnects on unmount. Offline edits queue automatically via
  * y-websocket's built-in reconnect/backoff behaviour.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { markProviderSynced } from "~/hooks/use-provider-synced";

@@ -12,7 +12,7 @@
  * the `/objects` denied toast and empty-state hint, and the assertions that
  * the server gates stay in place.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render } from "@testing-library/react";

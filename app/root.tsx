@@ -16,7 +16,7 @@
  * (`~/lib/paste-cleaning`) once on the client, so every plain text field on
  * every route, onboarding included, drops the characters a Telar build rejects.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { useEffect, useState } from "react";

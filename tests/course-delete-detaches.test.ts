@@ -9,7 +9,7 @@
  * repository's own migration chain in memory, and read back the children's
  * rows and every Durable Object request.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";

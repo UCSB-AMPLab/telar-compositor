@@ -12,7 +12,7 @@
  * evicted as new ones arrive. Rendering lives in `ToastContainer`
  * (see `Toast.tsx`).
  *
- * @version v1.2.0-beta
+ * @version v1.6.0-beta
  */
 
 import {

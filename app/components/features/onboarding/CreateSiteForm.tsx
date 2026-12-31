@@ -29,7 +29,7 @@
  * Theme token: uses the `anil` accent (matches existing
  * `StepConnect` usage).
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { useEffect, useRef, useState } from "react";

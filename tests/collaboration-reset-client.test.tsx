@@ -11,7 +11,7 @@
  * connection flap is far more common than a reset and has to leave the document
  * alone.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

@@ -1,6 +1,6 @@
 # Telar Compositor
 
-![Version](https://img.shields.io/badge/version-1.5.8--beta-orange) ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
+![Version](https://img.shields.io/badge/version-1.6.0--beta-orange) ![License](https://img.shields.io/badge/license-AGPL%20v3-blue)
 
 **[Versión en español abajo](#español)** | **[English version](#telar-compositor)**
 
@@ -12,7 +12,7 @@ A web-based visual editor for creating [Telar](https://github.com/UCSB-AMPLab/te
 
 ---
 
-> **⚠️ Beta Release — v1.5.8-beta**
+> **⚠️ Beta Release — v1.6.0-beta**
 > The compositor is in active development. It works with Telar sites running framework v0.9.2-beta or later, and ships with bundled migrations through v1.2.0.
 
 ## Overview
@@ -63,6 +63,14 @@ Required variables in `.dev.vars`:
 
 Other commands: `npm run build`, `npm run deploy`, `npm run typecheck`, `npx vitest`.
 
+To use the administrator area at `/admin`, sign in once with GitHub, then set the date on your row in the database:
+
+    npx wrangler d1 execute <database> --remote --command "UPDATE users SET admin_since = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE github_login = '<your username>'"
+
+Every other administrator is added from the area itself. Your own role can be removed only in the database.
+
+`wrangler.jsonc` names a second service, `SHOWCASE`, which holds the requests sent from telar.org. If you host your own Compositor, remove that entry from `services` before you deploy: Cloudflare refuses a deployment that names a service your account does not have. The administrator area works without it.
+
 ## License
 
 Telar Compositor is licensed under the [GNU Affero General Public License v3.0](LICENSE).
@@ -93,7 +101,7 @@ We gratefully acknowledge the support of the [Caribbean Digital Scholarship Coll
 
 # Español
 
-![Versión](https://img.shields.io/badge/versión-1.5.8--beta-orange) ![Licencia](https://img.shields.io/badge/licencia-AGPL%20v3-blue)
+![Versión](https://img.shields.io/badge/versión-1.6.0--beta-orange) ![Licencia](https://img.shields.io/badge/licencia-AGPL%20v3-blue)
 
 **[Versión en español](#español)** | **[English version above](#telar-compositor)**
 
@@ -105,7 +113,7 @@ Un editor visual web para crear historias de [Telar](https://github.com/UCSB-AMP
 
 ---
 
-> **⚠️ Versión Beta — v1.5.8-beta**
+> **⚠️ Versión Beta — v1.6.0-beta**
 > El compositor está en desarrollo activo. Funciona con sitios Telar que usan el framework v0.9.2-beta o posterior, e incluye las migraciones para actualizar hasta la v1.2.0.
 
 ## Descripción general

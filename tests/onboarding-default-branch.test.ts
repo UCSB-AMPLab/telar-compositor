@@ -8,7 +8,7 @@
  * repository can change between the message and the click. `import` itself
  * never changes a branch.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";

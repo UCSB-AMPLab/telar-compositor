@@ -28,7 +28,7 @@
  * proves nothing about workerd's storage or D1: that is
  * `tests/workers/persistence-halt.test.ts`.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

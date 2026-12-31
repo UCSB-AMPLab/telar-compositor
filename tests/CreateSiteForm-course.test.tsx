@@ -10,7 +10,7 @@
  * that intent provisions the GitHub repo, and a course's settings are a D1
  * write at import, not a commit.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

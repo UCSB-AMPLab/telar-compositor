@@ -17,7 +17,7 @@
  *
  * Mocking strategy mirrors `tests/onboarding-project-authz.test.ts`.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
