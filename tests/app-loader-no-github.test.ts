@@ -24,7 +24,7 @@
  *   and not `headDiverged`, one recorded against an earlier head has lapsed,
  *   and no recorded head is the first publish.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -71,6 +71,7 @@ vi.mock("~/lib/membership.server", () => ({
   getUserRole: mocks.getUserRoleMock,
   resolveActiveProject: mocks.resolveActiveProjectMock,
   assignPresenceColor: mocks.assignPresenceColorMock,
+  hasCourseStanding: () => false,
   // The project row the fake database holds, under the role and site the
   // membership list names.
   activeProjectOf: async (
@@ -152,12 +153,13 @@ vi.mock("~/lib/db.server", () => {
 import { loader } from "../app/routes/_app";
 import { userContext as userContextStub } from "~/middleware/auth.server";
 
-function makeContext() {
+function makeContext(LOAD?: unknown) {
   const env = {
     DB: {} as unknown,
     SESSION_SECRET: "test-secret",
     ENCRYPTION_KEY: "test-key",
     ENVIRONMENT: "test",
+    LOAD,
   };
   return {
     get: (key: unknown) =>
@@ -179,10 +181,10 @@ function makeRequest(path: string): Request {
   return new Request(`https://example.workers.dev${path}`, { method: "GET" });
 }
 
-function invoke(request: Request) {
+function invoke(request: Request, LOAD?: unknown) {
   return (loader as unknown as (a: unknown) => Promise<Record<string, unknown>>)({
     request,
-    context: makeContext(),
+    context: makeContext(LOAD),
   });
 }
 
@@ -461,5 +463,20 @@ describe("/_app loader — the failed check and the first publish, read from the
     const data = await invoke(makeRequest("/dashboard"));
     expect(data.firstPublish).toBe(true);
     expect(data.checkFailed).toBe(false);
+  });
+});
+
+describe("/_app loader — a database that refuses work", () => {
+  it("still answers, and an overload in the layout's own catch counts once", async () => {
+    const told: unknown[] = [];
+    const LOAD = { idFromName: () => "id", get: () => ({ report: async (r: unknown) => { told.push(r); } }) };
+    const overload = new Error("Failed query", { cause: new Error("D1_ERROR: D1 DB is overloaded.") });
+    mocks.getUserProjectsMock.mockRejectedValueOnce(overload);
+    expect(await invoke(makeRequest("/dashboard"), LOAD)).toMatchObject({ headDiverged: false });
+    expect(told).toEqual([{ kind: "refused" }]);
+
+    mocks.getUserProjectsMock.mockRejectedValueOnce(new Error("GitHub is down"));
+    await invoke(makeRequest("/dashboard"), LOAD);
+    expect(told).toHaveLength(1);
   });
 });

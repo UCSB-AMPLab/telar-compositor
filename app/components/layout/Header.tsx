@@ -11,13 +11,13 @@
  * deliberately do NOT live here; they belong with the TabNav tab bar so the
  * header stays purely a global-context strip.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { useState, useRef, useEffect } from "react";
 import { Form, Link, useRouteLoaderData } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, User, LogOut, Github, Users, Bug } from "lucide-react";
+import { ChevronDown, User, LogOut, Github, Users, Bug, ShieldCheck } from "lucide-react";
 import type { AuthenticatedUser } from "~/middleware/auth.server";
 import { useCollaborationContext } from "~/hooks/use-collaboration";
 import { useRole } from "~/hooks/use-role";
@@ -83,8 +83,36 @@ function reportSiteOf(app: AppLoaderData | null): ReportSite {
   };
 }
 
+/**
+ * The menu entry for the administrator area, offered to administrators only;
+ * the area answers 404 to everyone else whatever the menu shows.
+ */
+function AdministrationLink({
+  administrator,
+  onNavigate,
+}: {
+  administrator: boolean | undefined;
+  onNavigate: () => void;
+}) {
+  const { t } = useTranslation("common");
+  if (!administrator) return null;
+  return (
+    <Link
+      to="/admin"
+      onClick={onNavigate}
+      className="flex items-center gap-2 px-4 py-2.5 text-sm font-body text-charcoal hover:bg-cream transition-colors"
+    >
+      <ShieldCheck className="w-4 h-4 text-gray-400" />
+      {t("user_menu.administration")}
+    </Link>
+  );
+}
+
 interface HeaderProps {
-  user: Pick<AuthenticatedUser, "github_id" | "github_login" | "github_name" | "github_email">;
+  user: Pick<AuthenticatedUser, "github_id" | "github_login" | "github_name" | "github_email"> & {
+    /** Whether to offer the administrator area; decided on the server from the database. */
+    administrator?: boolean;
+  };
   environment?: string;
   presenceColor?: string | null;
   sidebarOpen?: boolean;
@@ -299,6 +327,11 @@ export function Header({ user, environment, presenceColor, sidebarOpen, onToggle
                 <User className="w-4 h-4 text-gray-400" />
                 {tAccount("user_menu_item")}
               </Link>
+
+              <AdministrationLink
+                administrator={user.administrator}
+                onNavigate={() => setDropdownOpen(false)}
+              />
 
               {/* Report a problem — folds the bug-report trigger into the menu.
                   Opens the existing BugReportPanel as-is. */}

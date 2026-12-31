@@ -28,7 +28,8 @@
     "instructor": "Instructor"
   },
   "user_menu": {
-    "report_problem": "Report a problem"
+    "report_problem": "Report a problem",
+    "administration": "Administration"
   },
   "objects": {
     "empty_body": "Add your first object to start building stories. New here? Finish setup in Site settings."

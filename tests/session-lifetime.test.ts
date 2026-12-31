@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { isSessionLifetimeValid } from "../workers/auth";
+import { isSessionCurrent, isSessionLifetimeValid } from "../workers/auth";
 
 const NOW = 1_700_000_000_000; // fixed reference instant
 const DAY = 24 * 60 * 60 * 1000;
@@ -42,5 +42,31 @@ describe("isSessionLifetimeValid", () => {
 
   it("rejects a token whose expires is in the past", () => {
     expect(isSessionLifetimeValid(iso(NOW - DAY), iso(NOW - 1000), NOW)).toBe(false);
+  });
+});
+
+describe("isSessionCurrent", () => {
+  const FROM = iso(NOW);
+
+  it("accepts every session of an account that was never suspended", () => {
+    for (const createdAt of [iso(NOW - DAY), undefined, "not a date"]) {
+      expect(isSessionCurrent(createdAt, null)).toBe(true);
+    }
+  });
+
+  it("accepts a session made later than the last suspension, and no other", () => {
+    expect(isSessionCurrent(iso(NOW + 1), FROM)).toBe(true);
+    expect(isSessionCurrent(iso(NOW), FROM)).toBe(false);
+    expect(isSessionCurrent(iso(NOW - 1), FROM)).toBe(false);
+  });
+
+  it("refuses a session whose creation time is missing or is not a date", () => {
+    for (const createdAt of [undefined, null, "", "not a date", {}, NOW + DAY]) {
+      expect(isSessionCurrent(createdAt, FROM)).toBe(false);
+    }
+  });
+
+  it("refuses every session when the stored time is not a date", () => {
+    expect(isSessionCurrent(iso(NOW), "not a date")).toBe(false);
   });
 });

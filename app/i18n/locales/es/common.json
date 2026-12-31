@@ -28,7 +28,8 @@
     "denied_upgrade": "No puedes actualizar Telar en este sitio porque tu cuenta no tiene ningún rol en este proyecto."
   },
   "user_menu": {
-    "report_problem": "Reportar un problema"
+    "report_problem": "Reportar un problema",
+    "administration": "Administración"
   },
   "objects": {
     "empty_body": "Agrega tu primer objeto para empezar a crear historias. ¿Apenas empiezas? Termina de prepararlo todo en Configuración del sitio."

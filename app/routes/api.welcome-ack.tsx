@@ -10,15 +10,17 @@
  * The stamp is for the site the page showed the modal on, which the form names
  * (`siteId`), whichever site the session names. It touches only the caller's
  * own membership row, so no standing beyond membership is needed, and a site
- * the caller is not a member of stamps nothing.
+ * the caller is not a member of stamps nothing. Nor does a session that names a
+ * suspended account, or one made before the account was last suspended.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists } from "drizzle-orm";
 import type { Route } from "./+types/api.welcome-ack";
 import { getDb } from "~/lib/db.server";
-import { project_members } from "~/db/schema";
+import { project_members, users } from "~/db/schema";
+import { sessionStanding, usableAccount } from "~/lib/account-state.server";
 import { createSessionStorage } from "~/lib/session.server";
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -33,6 +35,7 @@ export async function action({ request, context }: Route.ActionArgs) {
   if (!Number.isSafeInteger(siteId) || siteId <= 0) return { ok: false };
 
   const db = getDb(env.DB);
+  if ((await sessionStanding(db, Number(userId), session.get("createdAt"))) !== "usable") return { ok: false };
   await db
     .update(project_members)
     .set({ welcomed_at: new Date().toISOString() })
@@ -40,6 +43,7 @@ export async function action({ request, context }: Route.ActionArgs) {
       and(
         eq(project_members.project_id, siteId),
         eq(project_members.user_id, Number(userId)),
+        exists(db.select({ id: users.id }).from(users).where(usableAccount(Number(userId)))),
       ),
     );
 

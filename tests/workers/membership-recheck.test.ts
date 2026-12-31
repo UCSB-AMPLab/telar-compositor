@@ -7,9 +7,10 @@
  * reaches an open socket only as `/notify-deleted`, which a caller can fail to
  * send, so a message on a socket last checked a minute ago or more rereads the
  * row first. These cases delete the row in D1 and never call `/notify-deleted`,
- * then write.
+ * then write. A suspended account keeps its row and is refused the same way, at
+ * the reread and at admission.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -20,13 +21,16 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 
+import worker from "./entry";
 import { hibernate } from "./helpers/hibernate";
 import {
   MESSAGE_SESSION_CONTROL,
   MESSAGE_SYNC,
   addMember,
+  attemptUpgrade,
   clientSyncStep1,
   drainAcceptanceFrames,
+  mintToken,
   openSocket,
   seedProject,
   stubFor,
@@ -273,6 +277,91 @@ describe("a socket whose membership was removed without an eviction", () => {
     expect((await removal(editor.socket)).close.reason).toBe("removed_from_project");
     expect(await documentTitle(fixture)).toBe("Site");
   }, EVICTION_TIMEOUT);
+});
+
+describe("a person whose account is suspended", () => {
+  const setSuspended = (member: Fixture, at: string | null) =>
+    env.DB.prepare("UPDATE users SET suspended_at = ? WHERE id = ?").bind(at, member.userId).run();
+  /** The status of an attempt to open a socket, closing one that is admitted. */
+  async function admission(member: Fixture): Promise<number> {
+    const res = await attemptUpgrade(member, "0");
+    res.webSocket?.accept();
+    res.webSocket?.close(1000, "test over");
+    return res.status;
+  }
+
+  it("is stopped at the reread of an open socket, while the others go on writing", async () => {
+    const { fixture, member, watcher, editor } = await twoEditors("recheck-suspended");
+    await setSuspended(member, "2026-12-20T00:00:00.000Z");
+    await ageCheck(member, 61_000);
+
+    editor.appendTitle(" edited");
+
+    expect(await removal(editor.socket)).toEqual({
+      subtype: SUB_REMOVED_FROM_PROJECT,
+      close: { code: 1000, reason: "removed_from_project" },
+    });
+    expect(await documentTitle(fixture)).toBe("Site");
+    expect(await relayedBeforeProbe(watcher)).toBe(false);
+    watcher.appendTitle(" by the owner");
+    await vi.waitFor(async () => expect(await documentTitle(fixture)).toBe("Site by the owner"));
+  });
+
+  it.each([
+    ["before the suspension", -20_000, false],
+    ["after the restore", 30_000, true],
+  ])("a socket last checked %s, and still open after the restore, is judged by that time", async (_, checked, kept) => {
+    const { fixture, member, editor } = await twoEditors(`recheck-restored-${kept}`);
+    const from = Date.now() - 100_000;
+    await env.DB.prepare("UPDATE users SET sessions_from = ? WHERE id = ?").bind(new Date(from).toISOString(), member.userId).run();
+    await ageCheck(member, Date.now() - (from + checked));
+
+    editor.appendTitle(" edited");
+
+    if (kept) {
+      await vi.waitFor(async () => expect(await documentTitle(fixture)).toBe("Site edited"));
+    } else {
+      expect((await removal(editor.socket)).close.reason).toBe("removed_from_project");
+      expect(await documentTitle(fixture)).toBe("Site");
+    }
+  });
+
+  it("is refused a new socket, and admitted again once restored", async () => {
+    const { member } = await twoEditors("admission-suspended");
+    expect(await admission(member)).toBe(101);
+    await setSuspended(member, "2026-12-20T00:00:00.000Z");
+    expect(await admission(member)).toBe(403);
+    await setSuspended(member, null);
+    expect(await admission(member)).toBe(101);
+  });
+
+  it("is refused with a session made before the suspension once restored, by cookie and by token", async () => {
+    const { member } = await twoEditors("admission-old-session");
+    const byCookie = async (): Promise<number> => {
+      const res = await worker.fetch(
+        new Request(`https://harness/ws/${member.projectId}?gen=0`, {
+          headers: { Upgrade: "websocket", Cookie: `__compositor_session=${encodeURIComponent(member.token)}` },
+        }),
+        env,
+      );
+      res.webSocket?.accept();
+      res.webSocket?.close(1000, "test over");
+      return res.status;
+    };
+    const suspendedAt = Date.now() - 60_000;
+    const at = (ms: number) => new Date(suspendedAt + ms).toISOString();
+    await setSuspended(member, at(0));
+    await env.DB.prepare("UPDATE users SET sessions_from = ? WHERE id = ?").bind(at(0), member.userId).run();
+    await setSuspended(member, null);
+
+    const expires = at(3_600_000);
+    for (const times of [{ createdAt: at(-1) }, { createdAt: at(0) }, { expires }, { createdAt: "not a date", expires }]) {
+      member.token = await mintToken(member.userId, times);
+      expect([await admission(member), await byCookie()]).toEqual([401, 401]);
+    }
+    member.token = await mintToken(member.userId, { createdAt: at(1) });
+    expect([await admission(member), await byCookie()]).toEqual([101, 101]);
+  });
 });
 
 describe("a socket whose membership is still there", () => {

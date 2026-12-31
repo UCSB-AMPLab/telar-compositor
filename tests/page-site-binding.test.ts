@@ -20,7 +20,7 @@
  * missing `siteId`, and every `row` intent from a tab whose session names
  * another site.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { readFileSync } from "node:fs";
@@ -40,6 +40,8 @@ const USER_ID = 3;
 const state = vi.hoisted(() => ({
   dbCalls: [] as string[],
   selectQueue: [] as unknown[][],
+  /** What `db.all` answers: the account's row, for a route that reads it. */
+  account: [] as unknown[],
   updates: [] as Array<{ table: unknown; set: unknown; where: unknown }>,
   roles: new Map<number, string>(),
 }));
@@ -64,6 +66,7 @@ const db = new Proxy(
       return (...args: unknown[]) => {
         state.dbCalls.push(String(key));
         if (key === "select") return builder(state.selectQueue.shift() ?? []);
+        if (key === "all") return builder(state.account);
         if (key === "update") {
           const table = args[0];
           return {
@@ -521,7 +524,9 @@ const ROW_CASES: RowCase[] = [
 
 describe("the welcome acknowledgement stamps the site the modal showed", () => {
   it("stamps the posted site's membership while the session names another", async () => {
+    state.account = [{ deleted_at: null, suspended_at: null, sessions_from: null }];
     const res = await run("api.welcome-ack.tsx", { siteId: String(PAGE_SITE) });
+    state.account = [];
     expect(res).toEqual({ ok: true });
     expect(state.updates).toHaveLength(1);
     expect(clauseHas(state.updates[0].where, PAGE_SITE)).toBe(true);

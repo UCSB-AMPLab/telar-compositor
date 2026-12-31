@@ -1,23 +1,28 @@
 /**
  * This file is the Cloudflare Worker entry point — the top of the
  * compositor's request pipeline. Wires the React Router request
- * handler to the worker `fetch`, exposes the collaboration Durable
- * Object class, and gates the `/ws/:projectId/reset` route by
+ * handler to the worker `fetch`, exposes the Durable Object
+ * classes, and gates the `/ws/:projectId/reset` route by
  * session + project membership before forwarding to the DO.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
-import { createRequestHandler, RouterContextProvider } from "react-router";
+import { RouterContextProvider } from "react-router";
 import "../app/lib/html-unescape.server";
+import { createGatedRequestHandler } from "./admin-gate";
 import {
+  MEMBER_ROLE_SQL,
   parseSessionCookie,
-  getUserIdFromToken,
+  isSessionCurrent,
+  readSessionToken,
   signInternalMarker,
+  type MembershipRow,
   parseCanonicalProjectId,
 } from "./auth";
 
 export { ProjectCollaborationDO } from "./collaboration";
+export { LoadCounter } from "./load-counter";
 
 declare module "react-router" {
   export interface AppLoadContext {
@@ -34,7 +39,7 @@ declare module "react-router" {
   }
 }
 
-const requestHandler = createRequestHandler(
+const requestHandler = createGatedRequestHandler(
   () => import("virtual:react-router/server-build"),
   import.meta.env.MODE
 );
@@ -62,14 +67,15 @@ async function handleWsReset(request: Request, env: Env, url: URL): Promise<Resp
   const token = parseSessionCookie(request.headers.get("Cookie"));
   if (!token) return new Response("Unauthorized", { status: 401 });
 
-  const userId = await getUserIdFromToken(token, env.SESSION_SECRET);
-  if (!userId) return new Response("Unauthorized", { status: 401 });
+  const session = await readSessionToken(token, env.SESSION_SECRET);
+  if (!session) return new Response("Unauthorized", { status: 401 });
 
   const memberRow = await env.DB
-    .prepare("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
-    .bind(projectId, userId)
-    .first<{ role: string }>();
+    .prepare(MEMBER_ROLE_SQL)
+    .bind(projectId, session.userId)
+    .first<MembershipRow>();
   if (!memberRow) return new Response("Not a project member", { status: 403 });
+  if (!isSessionCurrent(session.createdAt, memberRow.sessions_from)) return new Response("Unauthorized", { status: 401 });
   if (memberRow.role !== "convenor") return new Response("Forbidden", { status: 403 });
 
   // Sign an internal marker so the DO can reject direct reaches.
@@ -126,7 +132,7 @@ export default {
     const upgradeResponse = await handleWsUpgrade(request, env, url);
     if (upgradeResponse) return upgradeResponse;
 
-    // All other requests: React Router SSR handler
+    // All other requests: React Router SSR handler, behind the administrator gate
     const context = new RouterContextProvider();
     (context as any).cloudflare = { env, ctx };
     return requestHandler(request, context);

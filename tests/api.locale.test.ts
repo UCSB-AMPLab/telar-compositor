@@ -20,7 +20,7 @@
  * existing anonymous tests (no `userContext`) never reach D1, and the new
  * authed tests can assert on a chainable `.update().set().where()` spy.
  *
- * @version v1.2.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -36,6 +36,8 @@ const updateSpy = vi.fn(() => ({ set: updateSetSpy }));
 vi.mock("~/lib/db.server", () => ({
   getDb: vi.fn(() => ({
     update: updateSpy,
+    // A live account that was never suspended.
+    all: vi.fn(async () => [{ deleted_at: null, suspended_at: null, sessions_from: null }]),
   })),
 }));
 

@@ -27,7 +27,7 @@
  *                   than every other declaration here; the reason must say what
  *                   blocks enumeration.
  *
- * @version v1.5.5-beta
+ * @version v1.6.0-beta
  */
 
 import { getTableColumns } from "drizzle-orm";
@@ -429,6 +429,140 @@ export function keyFamilies(repoRoot: string): KeyFamily[] {
           "KNOWN_REASONS",
         ),
         "other",
+      ],
+    },
+    {
+      ns: "admin",
+      prefix: "administrators.actions.",
+      kind: "listed",
+      domain: "`AdminAction` union, app/lib/admin-record.server.ts",
+      reason: "the administrators' record names each action by the action stored with it",
+      callSites: ["app/routes/_admin.administrators.tsx:430"],
+      members: readUnionMembers(repoRoot, "app/lib/admin-record.server.ts", "AdminAction"),
+    },
+    {
+      ns: "admin",
+      prefix: "administrators.about_",
+      kind: "listed",
+      domain: "the two request sources outside the Compositor, `RequestSource` without `application`, app/lib/requests.server.ts",
+      reason: "the administrators' record names the kind of request an action was about, and an application by its applicant",
+      callSites: ["app/routes/_admin.administrators.tsx:288"],
+      members: ["telar", "showcase"],
+    },
+    {
+      ns: "admin",
+      prefix: "administrators.notice.",
+      kind: "listed",
+      domain:
+        "the `kind` values of the `Notice` type in app/routes/_admin.administrators.tsx, with a `_nobody` form of the two kinds that name who acted earlier (the code has no named list of them)",
+      reason:
+        "the page answers an add or a remove with the sentence for its outcome, and for the two repeat outcomes, one that names who acted earlier or one that does not",
+      callSites: [
+        "app/routes/_admin.administrators.tsx:267",
+        "app/routes/_admin.administrators.tsx:270",
+      ],
+      members: [
+        "added",
+        "removed",
+        "no_account",
+        "ambiguous",
+        "empty",
+        "superadmin",
+        "suspended",
+        "not_found",
+        "already_added",
+        "already_added_nobody",
+        "already_removed",
+        "already_removed_nobody",
+      ],
+    },
+    {
+      ns: "admin",
+      prefix: "load.",
+      kind: "listed",
+      domain:
+        "`LoadState` union, workers/load-state.ts, crossed with the four texts each state has (the code has no named list of the texts)",
+      reason:
+        "the load page and the overview name each state, and the page also says when a state begins and what the administrator does about it",
+      callSites: [
+        "app/routes/_admin.load.tsx:155",
+        "app/routes/_admin.load.tsx:156",
+        "app/components/features/admin/LoadState.tsx:25",
+        "app/components/features/admin/LoadState.tsx:40",
+      ],
+      members: readUnionMembers(repoRoot, "workers/load-state.ts", "LoadState").flatMap((state) =>
+        ["state", "line", "when", "do"].map((text) => `${text}_${state}`),
+      ),
+    },
+    {
+      ns: "admin",
+      prefix: "review.",
+      kind: "listed",
+      domain:
+        "`SOURCES` and `RequestStatus`, app/lib/requests.server.ts, without `waiting`, which the list does not name; and the answered values of the `status` enum of `instructor_applications`, app/db/schema.ts, for an application's decision (the code has no named list of those)",
+      reason:
+        "the review list names each request by its source and its status, and an application names the decision taken on it",
+      callSites: [
+        "app/components/features/admin/RequestTable.tsx",
+        "app/components/features/admin/ApplicationView.tsx",
+      ],
+      members: [
+        ...readStringArray(repoRoot, "app/lib/requests.server.ts", "SOURCES").map((source) => `type_${source}`),
+        ...readUnionMembers(repoRoot, "app/lib/requests.server.ts", "RequestStatus")
+          .filter((status) => status !== "waiting")
+          .map((status) => `status_${status}`),
+        ...["approved", "declined", "withdrawn"].map((status) => `application.decision_${status}`),
+      ],
+    },
+    {
+      ns: "admin",
+      prefix: "review.service.state_",
+      kind: "listed",
+      domain:
+        "the `status` of `ShowcaseRow` and of `TeachingRow`, and the `Consent` union, app/lib/showcase.server.ts: the states the showcase service answers with",
+      reason: "an answered request, and a change that came too late, name the state the request has",
+      callSites: ["app/components/features/admin/RequestParts.tsx"],
+      members: [
+        "pending", "contacted", "closed", "approved", "rejected",
+        ...readUnionMembers(repoRoot, "app/lib/showcase.server.ts", "Consent"),
+      ],
+    },
+    {
+      ns: "admin",
+      prefix: "review.service.",
+      kind: "listed",
+      domain:
+        "the `error` values of `TelarActionData` that carry nothing else, app/components/features/admin/TelarRequestView.tsx (the code has no named list of them)",
+      reason: "the page of a request from telar.org says why nothing came of a button",
+      callSites: ["app/components/features/admin/TelarRequestView.tsx"],
+      members: ["not_read", "gone"],
+    },
+    {
+      ns: "admin",
+      prefix: "review.telar.",
+      kind: "listed",
+      domain:
+        "the `done` values of `TelarActionData` and the `result` values of `AccountLookup` other than `found`, app/components/features/admin/TelarRequestView.tsx (the code has no named list of either)",
+      reason: "the page of a request from telar.org says what a button did, and why no account is shown",
+      callSites: ["app/components/features/admin/TelarRequestView.tsx"],
+      members: ["done_contacted", "done_closed", "no_account", "ambiguous", "no_match", "none_given"],
+    },
+    {
+      ns: "admin",
+      prefix: "review.showcase.",
+      kind: "listed",
+      domain:
+        "the values the showcase form offers for context, language, authorship and method, which the service stores; the `Consent` union, app/lib/showcase.server.ts; and the `done` values of `ShowcaseActionData`, app/components/features/admin/ShowcaseView.tsx",
+      reason: "the page of a project names each choice its author made, the permission they gave, and what a button did",
+      callSites: ["app/components/features/admin/ShowcaseView.tsx"],
+      members: [
+        ...["class", "thesis", "research", "teaching", "community", "personal", "other"].map((v) => `context_${v}`),
+        ...["en", "es", "other"].map((v) => `language_${v}`),
+        ...["individual", "group"].map((v) => `authorship_${v}`),
+        ...["compositor", "sheets", "local", "unsure"].map((v) => `method_${v}`),
+        ...readUnionMembers(repoRoot, "app/lib/showcase.server.ts", "Consent").flatMap((v) => [`consent_${v}`, `permission_${v}`]),
+        ...["named", "anonymous"].map((v) => `agreed_${v}`),
+        ...["approved", "declined", "taken_down", "consent", "picture_set", "picture_automatic"].map((v) => `done_${v}`),
       ],
     },
     {

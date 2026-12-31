@@ -21,6 +21,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  useLocation,
   Links,
   Meta,
   Outlet,
@@ -35,6 +36,7 @@ import type { Route } from "./+types/root";
 import { getLocale } from "~/i18n/i18next.server";
 import { recordError, type CapturedError } from "~/lib/error-capture";
 import { BugReportPanel } from "~/components/features/bug-report/BugReportPanel";
+import { CarriedMessage } from "~/components/features/collaboration/CarriedMessage";
 import { ToastProvider } from "~/hooks/use-toast";
 import { installPasteCleaning } from "~/lib/paste-cleaning";
 
@@ -94,8 +96,19 @@ export function shouldRevalidate(args: ShouldRevalidateFunctionArgs) {
   return readAnotherPage(args);
 }
 
+/**
+ * One stack of messages for every page. It is here, outside each layout, so
+ * that a message survives a layout that hides or replaces its content, and
+ * reaches a person who has no site left and lands outside the editor.
+ */
 export default function App() {
-  return <Outlet />;
+  const { pathname } = useLocation();
+  return (
+    <ToastProvider ended={pathname === "/signin"}>
+      <CarriedMessage />
+      <Outlet />
+    </ToastProvider>
+  );
 }
 
 /**
@@ -111,9 +124,8 @@ export default function App() {
  *   3. On Report click, opens `BugReportPanel` in `mode="post-crash"`
  *      with the captured error pinned and unremovable.
  *
- * The boundary host renders OUTSIDE `_app.tsx`'s shell, so the
- * existing `ToastProvider` mounted in `_app.tsx` is NOT in this React
- * tree — a fresh `ToastProvider` is wrapped around `BugReportPanel`
+ * The boundary replaces `App`, so the `ToastProvider` mounted there is NOT
+ * in this React tree — a fresh `ToastProvider` is wrapped around `BugReportPanel`
  * so the submit toast renders in the post-crash flow as well.
  */
 export function ErrorBoundary() {
@@ -198,8 +210,8 @@ function Crash({ error }: { error: unknown }) {
         </div>
       </div>
       {/*
-        The boundary host renders OUTSIDE _app.tsx's shell, so the existing
-        ToastProvider mounted in _app.tsx is NOT in this React tree. Wrap
+        The boundary replaces App, so the ToastProvider mounted there is NOT
+        in this React tree. Wrap
         BugReportPanel with a fresh ToastProvider so the submit toast
         renders in the post-crash flow as well (fix B from revision 2026-05-10).
       */}
