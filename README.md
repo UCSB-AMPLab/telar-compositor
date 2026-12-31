@@ -85,6 +85,7 @@ We gratefully acknowledge the support of the [Caribbean Digital Scholarship Coll
 
 - **Telar Documentation:** [telar.org/docs](https://telar.org/docs)
 - **Report Issues:** [GitHub Issues](https://github.com/UCSB-AMPLab/telar-compositor/issues)
+- **Email:** [hello@telar.org](mailto:hello@telar.org)
 - **Example Site:** [ampl.clair.ucsb.edu/telar](https://ampl.clair.ucsb.edu/telar)
 
 ---
@@ -155,4 +156,5 @@ Agradecemos el apoyo del [Caribbean Digital Scholarship Collective](https://cdsc
 
 - **Documentación de Telar:** [telar.org/guia](https://telar.org/guia)
 - **Reportar problemas:** [GitHub Issues](https://github.com/UCSB-AMPLab/telar-compositor/issues)
+- **Correo:** [hola@telar.org](mailto:hola@telar.org)
 - **Sitio de ejemplo:** [ampl.clair.ucsb.edu/telar](https://ampl.clair.ucsb.edu/telar)

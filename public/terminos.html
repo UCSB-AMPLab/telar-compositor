@@ -23,12 +23,15 @@
 </head>
 <body>
   <h1>Compositor de Telar — Términos de servicio y política de privacidad</h1>
-  <p class="updated">Última actualización: 15 de marzo de 2026</p>
+  <p class="updated">Última actualización: 30 de diciembre de 2026</p>
 
   <p>El Compositor de Telar es una herramienta gratuita y de código abierto desarrollada por el <a href="https://ampl.clair.ucsb.edu">UCSB Archives, Memory, and Preservation Lab</a> y <a href="https://neogranadina.org">Neogranadina</a>. Se ofrece tal cual, para uso académico e investigativo.</p>
 
+  <h2>Telar y el Compositor</h2>
+  <p>Telar es el <em>framework</em> de código abierto con el que se hacen los sitios de Telar. El Compositor es un servicio aparte para editar esos sitios en el navegador. Estos términos cubren solo el Compositor. Un sitio de Telar se guarda en un repositorio de GitHub y funciona sin el Compositor.</p>
+
   <h2>Qué hace el Compositor</h2>
-  <p>El Compositor es un editor visual para construir historias de Telar. Se conecta a tu repositorio de GitHub a través de una GitHub App, te permite editar contenido en el navegador y publica los cambios en tu repositorio como <em>commits</em> atribuidos a tu cuenta de GitHub.</p>
+  <p>El Compositor es un editor visual para sitios de Telar. Se conecta a tu repositorio de GitHub a través de una GitHub App, te permite editar contenido en el navegador y publica los cambios en tu repositorio como <em>commits</em> atribuidos a tu cuenta de GitHub.</p>
 
   <h2>Tu contenido es tuyo</h2>
   <p>Todo lo que crees en el Compositor — historias, metadatos de objetos, entradas de glosario — te pertenece. El contenido publicado vive en tu propio repositorio de GitHub. El Compositor es una herramienta de edición y publicación, no una plataforma de alojamiento.</p>
@@ -36,24 +39,33 @@
   <h2>Qué almacenamos</h2>
   <ul>
     <li><strong><em>Tokens</em> de GitHub</strong>: Cuando inicias sesión, almacenamos un <em>token</em> de acceso y un <em>token</em> de actualización cifrados en una base de datos Cloudflare D1. Se usan únicamente para leer y escribir en los repositorios que hayas autorizado. Los <em>tokens</em> se cifran en reposo con AES-256-GCM.</li>
+    <li><strong>Datos de la cuenta</strong>: Tu nombre, tu usuario y tu correo electrónico, tal como los recibimos de GitHub, y la fecha en que te registraste en el Compositor.</li>
+    <li><strong>Actividad en el Compositor</strong>: Lo que editas, agregas y publicas en cada sitio, cuándo lo haces y cuánto tiempo dedicas a editar. Si compartes un sitio con otras personas, cada integrante puede ver la participación de todo el equipo. Además, usamos estos datos para contar cuántas personas usan el Compositor y cuántos sitios se editan en él. No registramos las visitas a tu sitio de Telar.</li>
+    <li><strong>Solicitudes de acceso al modo docente</strong>: Lo que escribes en el formulario del Compositor y nuestra respuesta. El equipo del Compositor recibe por Slack un aviso con tu nombre y, si la indicaste, tu institución.</li>
     <li><strong>Borradores</strong>: Mientras editas, tu trabajo en curso se almacena en D1 como copia de trabajo. Es un espacio temporal — tu contenido definitivo vive en tu repositorio de GitHub.</li>
     <li><strong>Preferencia de idioma</strong>: Una <em>cookie</em> almacena tu preferencia de idioma (inglés o español). No contiene información personal.</li>
   </ul>
 
   <h2>Qué no almacenamos ni recopilamos</h2>
   <ul>
-    <li>No recopilamos analíticas ni datos de uso.</li>
+    <li>No usamos herramientas de analítica para rastrear qué páginas del Compositor visitas ni en qué haces clic. Cloudflare conserva durante unos días un registro técnico de las peticiones que recibe el Compositor, que incluye las direcciones de las páginas. Lo usamos solo para encontrar y corregir fallas.</li>
     <li>No usamos <em>cookies</em> de rastreo ni rastreadores de terceros.</li>
     <li>No almacenamos tu contraseña de GitHub. La autenticación se maneja completamente a través del flujo OAuth de GitHub.</li>
-    <li>No compartimos tus datos con terceros.</li>
+    <li>No vendemos tus datos ni los compartimos con terceros para que los usen con fines propios.</li>
     <li>No accedemos a repositorios que no hayas autorizado explícitamente.</li>
   </ul>
+
+  <h2>Quién puede ver tus datos</h2>
+  <p>El equipo de administración del Compositor puede ver los datos de tu cuenta, tus solicitudes, la lista de los sitios que editas en el Compositor y un resumen de tu actividad en él. No puede abrir tu trabajo sin publicar.</p>
 
   <h2>Infraestructura</h2>
   <p>El Compositor funciona sobre Cloudflare Workers. Los datos se almacenan en Cloudflare D1 (SQLite). Todas las conexiones usan HTTPS. El código fuente está disponible en <a href="https://github.com/UCSB-AMPLab/telar-compositor">github.com/UCSB-AMPLab/telar-compositor</a>.</p>
 
+  <h2>Cuentas suspendidas</h2>
+  <p>Podemos suspender una cuenta del Compositor para proteger a otras personas o al servicio. Si suspendemos la tuya, no podrás iniciar sesión ni editar en el Compositor. Tus repositorios de GitHub y tus sitios de Telar publicados quedan como están, y podrás seguir editándolos en GitHub.</p>
+
   <h2>Eliminación de cuenta y datos</h2>
-  <p>Puedes revocar el acceso del Compositor a tus repositorios de GitHub en cualquier momento desde la configuración de GitHub. Para solicitar la eliminación de tus datos almacenados (<em>tokens</em> y borradores), escribe a <a href="mailto:contacto@neogranadina.org">contacto@neogranadina.org</a>. Tu contenido publicado en tu repositorio de GitHub no se ve afectado.</p>
+  <p>Puedes revocar el acceso del Compositor a tus repositorios de GitHub en cualquier momento desde la configuración de GitHub. También puedes eliminar tu cuenta del Compositor en la página "Cuenta". Si coordinas un sitio que también editan otras personas, primero quítalas del equipo o elimina el sitio del Compositor. Cuando eliminas tu cuenta, eliminamos del Compositor tus <em>tokens</em>, tu correo electrónico, tus solicitudes y las copias de los sitios donde trabajas sin colaboradores. En el Compositor, tu nombre y tu usuario siguen asociados a lo que hiciste en los sitios de otras personas. Tus repositorios de GitHub y tus sitios de Telar publicados no se eliminan. Si el Compositor te dio acceso a repositorios de GitHub de otras personas, perderás ese acceso. Si tienes preguntas sobre tus datos, escribe a <a href="mailto:hola@telar.org">hola@telar.org</a>.</p>
 
   <h2>Sin garantía</h2>
   <p>El Compositor se ofrece "tal cual", sin garantía de ningún tipo. Los desarrolladores no son responsables de pérdida de datos, interrupciones del servicio ni daños derivados del uso de esta herramienta. Eres responsable de mantener tus propias copias de seguridad a través de tu repositorio de GitHub.</p>

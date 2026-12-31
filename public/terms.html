@@ -23,12 +23,15 @@
 </head>
 <body>
   <h1>Telar Compositor — Terms of Service and Privacy Policy</h1>
-  <p class="updated">Last updated: 15 March 2026</p>
+  <p class="updated">Last updated: 30 December 2026</p>
 
   <p>The Telar Compositor is a free, open-source tool developed by the <a href="https://ampl.clair.ucsb.edu">UCSB Archives, Memory, and Preservation Lab</a> and <a href="https://neogranadina.org">Neogranadina</a>. It is provided as-is, for academic and scholarly use.</p>
 
+  <h2>Telar and the Compositor</h2>
+  <p>Telar is the open-source framework that Telar sites are made with. The Compositor is a separate service for editing those sites in a browser. These terms cover the Compositor only. A Telar site is kept in a GitHub repository, and works without the Compositor.</p>
+
   <h2>What the Compositor does</h2>
-  <p>The Compositor is a visual editor for building Telar stories. It connects to your GitHub repository via a GitHub App, lets you edit content in a browser, and publishes changes back to your repo as commits attributed to your GitHub account.</p>
+  <p>The Compositor is a visual editor for Telar sites. It connects to your GitHub repository via a GitHub App, lets you edit content in a browser, and publishes changes back to your repo as commits attributed to your GitHub account.</p>
 
   <h2>Your content is yours</h2>
   <p>Everything you create in the Compositor — stories, object metadata, glossary entries — belongs to you. Published content lives in your own GitHub repository. The Compositor is a tool for editing and publishing, not a hosting platform.</p>
@@ -36,24 +39,33 @@
   <h2>What we store</h2>
   <ul>
     <li><strong>GitHub tokens</strong>: When you sign in, we store an encrypted access token and refresh token in a Cloudflare D1 database. These are used solely to read and write to repositories you have authorized. Tokens are encrypted at rest using AES-256-GCM.</li>
+    <li><strong>Account details</strong>: Your name, username, and email address, as we receive them from GitHub, and the date you joined the Compositor.</li>
+    <li><strong>Activity in the Compositor</strong>: What you edit, add, and publish on each site, when you do it, and how long you spend editing. If you share a site with other people, all of its members can see what each of them has contributed. We also use this information to count how many people use the Compositor and how many sites are edited in it. We do not record visits to your Telar site.</li>
+    <li><strong>Applications for instructor access</strong>: What you write in the Compositor's form, and our answer. The Compositor team receives a notice in Slack with your name and, if you gave one, your institution.</li>
     <li><strong>Draft content</strong>: While you are editing, your work-in-progress is stored in D1 as a working copy. This is a temporary workspace — your authoritative content lives in your GitHub repository.</li>
     <li><strong>Locale preference</strong>: A cookie stores your language preference (English or Spanish). It contains no personal information.</li>
   </ul>
 
   <h2>What we do not store or collect</h2>
   <ul>
-    <li>We do not collect analytics or usage data.</li>
+    <li>We do not use analytics to track which pages of the Compositor you visit or what you click. Cloudflare keeps a technical log of requests to the Compositor, including page addresses, for a few days. We use it only to find and fix faults.</li>
     <li>We do not use tracking cookies or third-party trackers.</li>
     <li>We do not store your GitHub password. Authentication is handled entirely by GitHub's OAuth flow.</li>
-    <li>We do not share your data with third parties.</li>
+    <li>We do not sell your data, or share it with third parties for their own purposes.</li>
     <li>We do not access repositories you have not explicitly authorized.</li>
   </ul>
+
+  <h2>Who can see your data</h2>
+  <p>The Compositor's administrators can see your account details, your applications, the list of the sites you edit in the Compositor, and a summary of your activity in it. They cannot open your unpublished work.</p>
 
   <h2>Infrastructure</h2>
   <p>The Compositor runs on Cloudflare Workers. Data is stored in Cloudflare D1 (SQLite). All connections use HTTPS. The source code is available at <a href="https://github.com/UCSB-AMPLab/telar-compositor">github.com/UCSB-AMPLab/telar-compositor</a>.</p>
 
+  <h2>Suspended accounts</h2>
+  <p>We may suspend a Compositor account to protect other people or the service. If we suspend yours, you cannot sign in to the Compositor or edit in it. Your GitHub repositories and your published Telar sites stay as they are, and you can go on editing them on GitHub.</p>
+
   <h2>Account and data deletion</h2>
-  <p>You can revoke the Compositor's access to your GitHub repositories at any time via your GitHub settings. To request deletion of your stored data (tokens and draft content), contact <a href="mailto:contacto@neogranadina.org">contacto@neogranadina.org</a>. Your published content in your GitHub repository is unaffected.</p>
+  <p>You can revoke the Compositor's access to your GitHub repositories at any time via your GitHub settings. You can also delete your Compositor account on the Account page. If other people edit a site that you own in the Compositor, first remove them from it or delete the site from the Compositor. When you delete your account, we delete from the Compositor your tokens, your email address, your applications, and its copies of the sites you work on without collaborators. Your name and username stay in the Compositor on the work you did in other people's sites. Your GitHub repositories and your published Telar sites are not deleted. If the Compositor gave you access to other people's GitHub repositories, you will lose that access. To ask about your data, write to <a href="mailto:hello@telar.org">hello@telar.org</a>.</p>
 
   <h2>No warranty</h2>
   <p>The Compositor is provided "as is", without warranty of any kind. The developers are not liable for any data loss, service interruptions, or damages arising from use of this tool. You are responsible for maintaining your own backups via your GitHub repository.</p>
