@@ -277,6 +277,7 @@ function makeDb(script: DbScript, events: string[]) {
           return answer as T | null;
         }
         if (/FROM project_members/.test(sql)) return { role: "collaborator" } as T;
+        if (/COUNT\(\*\) AS found FROM projects/.test(sql)) return { found: 1 } as T;
         if (/SELECT id FROM project_(config|landing)/.test(sql)) return { id: 1 } as T;
         return null;
       },
@@ -352,6 +353,7 @@ function makeStorage(script: StorageScript, events: string[]) {
         // also counting the halt and base reads every load makes.
         if (key.startsWith("halt:")) { events.push("storage-halt"); return undefined; }
         if (key.startsWith("base:")) { events.push("storage-base"); return kv.get(key); }
+        if (key === "projectId") { events.push("storage-identity"); return kv.get(key); }
         events.push("storage-get");
         if (key !== "docGeneration") return kv.get(key);
         const answer = answers.length === 1 ? answers[0] : answers.shift();
@@ -479,6 +481,8 @@ function makeDo(
 ) {
   const dbFake = makeDb(db, events);
   const storageFake = makeStorage(storage, events);
+  // The durable binding a served object already carries.
+  storageFake.kv.set("projectId", PROJECT_ID);
   const ctx = {
     getWebSockets: () => sockets,
     lastGate: Promise.resolve() as Promise<unknown>,
@@ -499,28 +503,14 @@ function makeDo(
     } as unknown as Env,
   );
   const internals = doInstance as unknown as Internals;
-  // Through one of the three production bindings rather than by assignment, so
-  // the instance carries the durable binding a route or an alarm would find.
-  // The binding's own put is then taken back out: what a fixture spent to reach
-  // its starting state is not what any of these tests is about.
+  // Through one of the three production bindings rather than by assignment. The
+  // key above already carries the id, so it puts nothing.
   void internals.bindProjectIdFromMarker(
     new Request("https://internal/marker", {
       headers: { "X-Internal-Project": String(PROJECT_ID) },
     }),
   );
-  dropIdentityPut(storageFake.puts, events);
   return { doInstance, internals, db: dbFake, storage: storageFake, ctx, events, sockets };
-}
-
-/** Take every `projectId` put, and one `storage-put` for each, out of the trace. */
-function dropIdentityPut(puts: Array<[string, unknown]>, events: string[]): void {
-  for (;;) {
-    const at = puts.findIndex(([key]) => key === "projectId");
-    if (at < 0) return;
-    puts.splice(at, 1);
-    const event = events.indexOf("storage-put");
-    if (event >= 0) events.splice(event, 1);
-  }
 }
 
 /** Statements issued against `projects`, in order, ignoring reads. */

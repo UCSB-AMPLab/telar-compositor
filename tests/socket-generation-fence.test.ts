@@ -204,7 +204,8 @@ function makeDo(opts: DoOptions = {}) {
       getAlarm: async () => null,
       setAlarm: async () => {},
       get: async (key: string) => {
-        if (failures > 0) {
+        // The generation's read alone: the identity's is not what these cases fail.
+        if (failures > 0 && key === "docGeneration") {
           failures -= 1;
           throw new Error("storage unavailable");
         }
@@ -244,6 +245,7 @@ function makeDo(opts: DoOptions = {}) {
                 : { yjs_state: null, yjs_generation: null, yjs_seq: null, yjs_write: 0 };
             }
             if (/FROM project_members/.test(sql)) return { role: "collaborator" };
+            if (/COUNT\(\*\) AS found FROM projects/.test(sql)) return { found: 1 };
             return null;
           },
         };

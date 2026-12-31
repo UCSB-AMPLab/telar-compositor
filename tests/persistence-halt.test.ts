@@ -110,6 +110,8 @@ import type { EditsByPath } from "../workers/collaboration-helpers";
 const PROJECT_ID = 42;
 /** The storage key the durable identity binding stands at. */
 const PROJECT_ID_KEY = "projectId";
+/** The count that says whether the site still exists. */
+const SITE_COUNT = /COUNT\(\*\) AS found FROM projects/;
 const USER_ID = 7;
 const OTHER_USER = 9;
 const TEST_SECRET = "test-session-secret";
@@ -301,6 +303,7 @@ class FakeStorage {
 
   private kindOf(key: string): string {
     if (key === "docGeneration") return "generation";
+    if (key === PROJECT_ID_KEY) return "identity";
     if (key.startsWith("halt:")) return "halt";
     if (key.startsWith("base:")) return "base";
     if (key.startsWith("log:")) return "log";
@@ -681,6 +684,7 @@ function makeDb(script: DbScript, events: string[]) {
           return answer as T | null;
         }
         if (/FROM project_members/.test(sql)) return { role: "collaborator" } as T;
+        if (SITE_COUNT.test(sql)) return { found: 1 } as T;
         if (/SELECT id FROM project_(config|landing)/.test(sql)) return { id: 1 } as T;
         return null;
       },
@@ -878,6 +882,7 @@ function makeDo(
   const dbFake = makeDb(db, events);
   const storage = new FakeStorage(events, storageOpts);
   storage.kv.set("docGeneration", 0);
+  if (bind) storage.kv.set(PROJECT_ID_KEY, PROJECT_ID);
   const ctx = {
     getWebSockets: () => sockets,
     lastGate: Promise.resolve() as Promise<unknown>,
@@ -903,40 +908,21 @@ function makeDo(
   } as unknown as Env;
   const doInstance = new ProjectCollaborationDO(ctx as unknown as DurableObjectState, env);
   const internals = doInstance as unknown as Internals;
-  if (bind) bindThroughMarker(internals, storage, events);
+  if (bind) bindToProject(internals);
   return { doInstance, internals, db: dbFake, storage, ctx, env, events, sockets };
 }
 
 /**
- * The signed internal routes' own binding, as a fixture step.
+ * Give the instance the identity a signed internal route leaves it: the id in
+ * memory, and the binding proved by the key `makeDo` planted in storage.
  *
- * The id is never assigned onto the instance. Every path that establishes one
- * in production also leaves the durable binding behind it, and a fixture that
- * skipped that would let a socketless alarm read a row it could not have named.
- * The binding's own put is then taken back out of the inventories, exactly as
- * the load's records are: what a fixture did to reach its starting state is not
- * what the test is about.
+ * Planted together, because every path that establishes an id in production
+ * also leaves the durable binding behind it, and a fixture that skipped that
+ * would let a socketless alarm read a row it could not have named.
  */
-function bindThroughMarker(internals: Internals, storage: FakeStorage, events: string[]): void {
-  void internals.bindProjectIdFromMarker(
-    new Request("https://internal/marker", {
-      headers: { "X-Internal-Project": String(PROJECT_ID) },
-    }),
-  );
-  dropIdentityTrace(storage, events);
-}
-
-/** Take every `projectId` put, and one `put:other` for each, out of the trace. */
-function dropIdentityTrace(storage: FakeStorage, events: string[]): void {
-  for (;;) {
-    const at = storage.putBatches.findIndex(
-      (keys) => keys.length === 1 && keys[0] === PROJECT_ID_KEY,
-    );
-    if (at < 0) return;
-    storage.putBatches.splice(at, 1);
-    const event = events.indexOf("put:other");
-    if (event >= 0) events.splice(event, 1);
-  }
+function bindToProject(internals: Internals): void {
+  internals.projectId = PROJECT_ID;
+  internals.identityBound = PROJECT_ID;
 }
 
 /**
@@ -953,7 +939,11 @@ async function reviveOn(harness: ReturnType<typeof makeDo>) {
   // a test never observes a half-run load beside its own.
   await harness.ctx.lastGate;
   const internals = doInstance as unknown as Internals;
-  bindThroughMarker(internals, harness.storage, harness.events);
+  // The signed routes' own binding, which finds the id in storage or, where it
+  // is missing, puts it there.
+  await internals.bindProjectIdFromMarker(
+    new Request("https://internal/marker", { headers: { "X-Internal-Project": String(PROJECT_ID) } }),
+  );
   return { ...harness, doInstance, internals };
 }
 
