@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.6.0-beta (2026-12-30)
+
+You can apply to teach with Telar from your account page, and staff codes now give access to one course only.
+
+### Added
+
+- **Apply for instructor access** — Instructor access lets you create courses: you share a collection of objects with your students, and each group builds its own site from it. Until now you asked for it with a form on telar.org. You can now apply from your account page, under "Teach with Telar", see there whether your application was approved, and withdraw it while it waits. The form on telar.org still works.
+
+### Changes
+
+- **Staff codes** — When you entered a course's staff code, you could also create courses of your own from then on. A staff code now gives you access to that course only. If you entered one before this release, you can still create courses.
+- **Deleted sites** — Until now, when you deleted a site from the Compositor, a copy of its drafts stayed in the system used for real-time editing. That copy is now deleted with the site.
+- **Terms of service and privacy policy** — We now explain what the Compositor stores about your account and your activity, who can see it, and when we can suspend an account. If you have questions about your data, write to us at hello@telar.org.
+
+### Data layer
+
+- New tables for applications, for administrators' actions, and for statistics, and new columns on the users table. If you host your own Compositor, set the first administrator in the database, as the README explains. After this update, you can't go back to an earlier version.
+
 ## v1.5.8-beta (2026-12-26)
 
 Fewer database requests when you open a page and when your changes are saved, and fixes to changes made while a site is loading, to connecting a site, and to removing objects.
