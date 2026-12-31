@@ -24,7 +24,7 @@
  * answers for, which is what lets a caller running two builds at once — the
  * repair's rebuild beside a publish — tell a late answer from the current one.
  *
- * @version v1.5.7-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -142,6 +142,8 @@ vi.mock("~/lib/publish.server", async (orig) => {
 // ---------------------------------------------------------------------------
 
 import { action } from "~/routes/_app.publish";
+import { resolveProjectToken } from "~/lib/github-app.server";
+import { getRepoHead } from "~/lib/github.server";
 import { listWorkflowRunsBySha, isRepoPrivate, getJobSteps, mapStepsToBuildPhases } from "~/lib/commit.server";
 
 // ---------------------------------------------------------------------------
@@ -150,7 +152,7 @@ import { listWorkflowRunsBySha, isRepoPrivate, getJobSteps, mapStepsToBuildPhase
 
 type DOFetch = (request: Request) => Promise<Response>;
 
-function buildContext(doFetch: DOFetch) {
+function buildContext(doFetch: DOFetch, LOAD?: unknown) {
   const user = { id: 1, encrypted_access_token: "x", github_login: "u" };
   const doStub = { fetch: doFetch };
   const COLLABORATION = {
@@ -162,6 +164,7 @@ function buildContext(doFetch: DOFetch) {
     SESSION_SECRET: "s",
     ENCRYPTION_KEY: "k",
     COLLABORATION,
+    LOAD,
   };
   return {
     get: vi.fn(() => user),
@@ -281,6 +284,70 @@ describe("publish action — force-snapshot outcomes", () => {
     expect(res?.error).not.toBe("snapshot_failed");
     expect(res?.error).not.toBe("snapshot_unreachable");
     expect(buildPublishFileSet).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("publish action — what the load counter is told", () => {
+  /** A counter that keeps what it is told and answers with `answer`. */
+  function counterWith(answer: () => Promise<void> = async () => {}) {
+    const told: string[] = [];
+    const LOAD = {
+      idFromName: () => "id",
+      get: () => ({ report: (r: { kind: string }) => { told.push(r.kind); return answer(); } }),
+    };
+    return { told, LOAD };
+  }
+  const ok: DOFetch = async () => new Response("OK", { status: 200 });
+  const run = (doFetch: DOFetch, LOAD: unknown) =>
+    action({ request: buildRequest(), context: buildContext(doFetch, LOAD), params: {} } as unknown as Parameters<typeof action>[0]);
+
+  it("a publish that failed, and one that could not reach the object, count; a head that moved does not", async () => {
+    const { told, LOAD } = counterWith();
+    vi.mocked(buildPublishFileSet).mockRejectedValueOnce(new Error("GitHub is down"));
+    expect(await run(ok, LOAD)).toMatchObject({ error: "publish_failed" });
+    expect(told).toEqual(["publish_failed"]);
+    expect(await run(async () => { throw new Error("gone"); }, LOAD)).toMatchObject({ error: "snapshot_unreachable" });
+    expect(told).toHaveLength(2);
+    expect(await run(async (request) => new Response("snapshot_failed", { status: request.url.includes("/snapshot") ? 500 : 200 }), LOAD))
+      .toMatchObject({ error: "snapshot_failed" });
+    expect(told).toHaveLength(3);
+    vi.mocked(getRepoHead).mockResolvedValueOnce("another-sha");
+    expect(await run(ok, LOAD)).toMatchObject({ error: "stale_head" });
+    expect(told).toHaveLength(3);
+  });
+
+  it("a publish the database refused is a failed publish and one refusal", async () => {
+    const { told, LOAD } = counterWith();
+    vi.mocked(buildPublishFileSet).mockRejectedValueOnce(new Error("Failed query", { cause: new Error("D1_ERROR: D1 DB is overloaded.") }));
+    expect(await run(ok, LOAD)).toMatchObject({ error: "publish_failed" });
+    expect(told.sort()).toEqual(["publish_failed", "refused"]);
+  });
+
+  it("a check the database refused counts once, and not again when its save was refused", async () => {
+    const { told, LOAD } = counterWith();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const check = (doFetch: DOFetch) => {
+      vi.mocked(resolveProjectToken).mockRejectedValueOnce(new Error("Failed query", { cause: new Error("D1_ERROR: D1 DB is overloaded.") }));
+      const body = new FormData();
+      body.set("intent", "run-validation");
+      body.set("siteId", ACTIVE_SITE_ID);
+      const request = new Request("https://app/publish", { method: "POST", body });
+      return action({ request, context: buildContext(doFetch, LOAD), params: {} } as unknown as Parameters<typeof action>[0]);
+    };
+    expect(await check(ok)).toMatchObject({ error: "validation_failed" });
+    expect(told).toEqual(["refused"]);
+    expect(await check(async () => new Response("snapshot_failed", { status: 500 }))).toMatchObject({ error: "validation_failed" });
+    expect(told).toEqual(["refused"]);
+  });
+
+  it("answers the same when the counter throws or never answers", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const answer of [async () => { throw new Error("down"); }, () => new Promise<void>(() => {})]) {
+      const { told, LOAD } = counterWith(answer);
+      vi.mocked(buildPublishFileSet).mockRejectedValueOnce(new Error("GitHub is down"));
+      expect(await run(ok, LOAD)).toEqual({ ok: false, intent: "publish", error: "publish_failed", projectId: 7 });
+      expect(told).toEqual(["publish_failed"]);
+    }
   });
 });
 

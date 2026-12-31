@@ -101,6 +101,8 @@ function makeCtxWithSockets(sockets: FakeSocket[]) {
     getWebSockets: () => live,
     blockConcurrencyWhile: makeGate(gate),
     storage: {
+      get: async () => undefined,
+      put: async () => {},
       getAlarm: async () => null,
       setAlarm: async () => {},
       list: async () => new Map(),
@@ -122,6 +124,7 @@ function makeEnv() {
   // A D1 that answers reads with nothing. /restore-orphans asks D1 which
   // story_ids it already holds before building any Y.Map, so the route needs a
   // binding even in the suites that stub the snapshot itself away.
+  // The one read answered is the count that says the site still exists.
   const DB = {
     prepare: (sql: string) => ({
       bind: (...args: unknown[]) => {
@@ -129,7 +132,7 @@ function makeEnv() {
         return {
           async run() { return { meta: { last_row_id: 1, changes: 1 }, success: true as const }; },
           async all() { return { results: [], success: true as const }; },
-          async first() { return null; },
+          async first() { return /COUNT\(\*\) AS found FROM projects/.test(sql) ? { found: 1 } : null; },
         };
       },
     }),

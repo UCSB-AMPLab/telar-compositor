@@ -479,7 +479,7 @@ exports[`doSnapshot characterization — Scenario 4: contributions + activity > 
           "Story One",
           "2026-01-01T00:00:00.000Z",
         ],
-        "sql": "INSERT INTO activity_log (project_id, actor_user_id, verb, entity_type, entity_id, entity_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "sql": "INSERT INTO activity_log (project_id, actor_user_id, verb, entity_type, entity_id, entity_label, created_at, counted) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
       },
       {
         "binds": [

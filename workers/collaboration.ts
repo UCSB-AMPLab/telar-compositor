@@ -53,7 +53,7 @@
  * rows, but it is the recovery for a halted project and discards every edit
  * since the last snapshot; it is not a way to apply a hand-edited row.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import * as Y from "yjs";
@@ -85,11 +85,14 @@ import type { PromotedExtras } from "~/lib/extra-columns.server";
 import type { MemberEditingTime, TimeCredit, TimeLedger, WordBaseline, WordCredit, WordsByRow } from "./contribution-metrics";
 import { makeAfterTransactionHandler, buildContributionUpdate, buildActivityRows, ACTIVITY_RETENTION_CAP, yTextToString, renderedNumber, renderedValue, resolveActivityEntity, proseContributorsFromPaths, proseInsertBind, proseUpdateBind, rowEditsFromPaths } from "./collaboration-helpers";
 import {
+  MEMBER_ROLE_SQL,
   parseSessionCookie,
-  getUserIdFromToken as getUserIdFromTokenShared,
+  isSessionCurrent,
+  readSessionToken,
   verifyInternalMarker,
   isProjectId,
   parseCanonicalProjectId,
+  type MembershipRow,
 } from "./auth";
 import {
   IDENTITY_DOMAIN_KEYS_BY_NESTED_KEY,
@@ -140,6 +143,9 @@ import {
   type PageSlugPlans,
 } from "./page-remove-rename";
 import { placeInsertedPageMenuEntry, savedMenuItems, type IngestPageMenuEntry } from "./page-menu-entries";
+import { DayCounts, NO_COUNTS } from "./day-counts";
+import { StorageDeletion, siteExists, type DeletionOutcome } from "./site-deletion";
+import { SiteLoad, type SaveKind, type SiteLoadMemory } from "./site-load";
 import { createDisplacementLog } from "./displaced-edits";
 import type { DisplacementLog } from "./displaced-edits";
 import {
@@ -365,6 +371,8 @@ interface SocketAttachment {
    * check was already in flight is dropped on reading it; see `removeSocket`.
    */
   removed?: true;
+  /** What the reports to the load counter have to remember; see `./site-load`. */
+  load?: SiteLoadMemory;
 }
 
 /**
@@ -597,7 +605,7 @@ const DIAG_SETTLE_MS = 1_000;
 
 /** The storage operations the probe is offered, when one is installed. */
 const PROBED_OPERATIONS: ReadonlySet<string> = new Set([
-  "get", "put", "delete", "list", "getAlarm", "setAlarm", "deleteAlarm",
+  "get", "put", "delete", "list", "getAlarm", "setAlarm", "deleteAlarm", "deleteAll",
 ]);
 
 /**
@@ -2947,6 +2955,24 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   // (user, entity) the first time it appears, then record it here so later
   // snapshots skip it. Resets on cold start (a returning editor emits afresh).
   private activityEmitted: Map<number, Set<string>> = new Map();
+  // What the permanent counts hold for each day, kept apart from the above,
+  // which is not reset at midnight.
+  private dayCounts = new DayCounts();
+  private siteLoad = new SiteLoad({
+    env: () => this.env,
+    siteId: () => this.projectId,
+    waitUntil: (promise) => this.ctx.waitUntil(promise),
+    sockets: () => this.ctx.getWebSockets(),
+  });
+  /** Set while the document is loaded by something that is followed by another load; see `ensureDocLoaded`. */
+  private loadRepeats = false;
+  private storageDeletion = new StorageDeletion({
+    db: () => this.env.DB,
+    storage: () => this.storage(),
+    owner: () => this.knownProjectId(),
+    onAbsent: () => this.leaveDeletedSite(),
+    restart: () => this.ctx.abort("the site exists, so its object starts again from storage"),
+  });
   private isSnapshotting = false;
   // Every entity the LAST completed `doSnapshot` could not put in D1. A
   // snapshot must not abort mid-flush, so a refused INSERT is swallowed and the
@@ -3047,6 +3073,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   // storage. Null while the binding is unmade — never bound, or bound by a put
   // that failed — and the work that needs a row without a socket waits on it.
   private identityBound: number | null = null;
+  /** Whether D1 answered, when the binding was last tried, that the site has no row. */
+  private rowAbsent = false;
   // The sequence of the exact base this instance opened on, and the floor the
   // logical replay tail is measured above. Initialised before the replay and
   // the repairs on every opening path, moved by a landed blob write and by a
@@ -3176,6 +3204,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
           // document into the rebuilt one, and the object never opens with a
           // known-stale socket attached.
           if (!(await this.closeSocketsFromOtherGenerations())) return;
+          this.loadRepeats = true;
           await this.ensureDocLoaded();
           this.restoreAwareness();
         } catch (err) {
@@ -3192,6 +3221,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
             DOCUMENT_UNAVAILABLE_CLOSE.code,
             DOCUMENT_UNAVAILABLE_CLOSE.reason,
           );
+        } finally {
+          this.loadRepeats = false;
         }
       });
     }
@@ -3214,12 +3245,16 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * The target is a parameter so a transaction's own handle can be wrapped the
    * same way: the atomic replacement stays the platform's, and the probe sees
    * the batches inside it without standing between them.
+   *
+   * Throws once the site is found deleted, so nothing is written to storage
+   * that is being emptied; see `site-deletion.ts`.
    */
   private storage(): DurableObjectStorage;
   private storage(target: DurableObjectTransaction): DurableObjectTransaction;
   private storage(
     target?: DurableObjectStorage | DurableObjectTransaction,
   ): DurableObjectStorage | DurableObjectTransaction {
+    if (this.storageDeletion.closed) throw new Error("the site was deleted, and its storage takes nothing more");
     const actual = target ?? this.ctx.storage;
     const probe = this.storageProbe;
     if (probe === null) return actual;
@@ -3386,6 +3421,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       undefined,
       this.editsByPath,
       { ledger: this.timeLedger, words: this.wordsByRow, baseline: this.wordBaseline },
+      (userId, path) => this.dayCounts.touch(userId, path),
     );
     this.ydoc.on("afterTransaction", (tr: Y.Transaction) => {
       if (this.messageFailed || this.persistenceHalted !== null) return;
@@ -4172,6 +4208,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
           outcome.flushed = true;
         }
       } catch (err) {
+        this.siteLoad.refused(err);
         if (!isNamedPersistenceRefusal(err)) {
           console.error(`[remove-table-column] project ${this.projectId}: removal threw`, err);
         }
@@ -4338,8 +4375,9 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * the caller answers by not starting its operation, or a renewal or end of a
    * lease that has run out or that another user holds. Its body names the
    * lease that stands, when one does (`refusalText`). 503 when storage cannot
-   * answer, which the caller treats as no answer and carries on, since a lease
-   * that is never ended expires.
+   * answer, or when the object is not bound to a project, because D1 has no row
+   * for it or did not answer. The caller treats that as no answer and carries
+   * on, since a lease that is never ended expires.
    *
    * The read and the write run inside one gate, so two controls arriving
    * together cannot each apply to the state before the other.
@@ -4358,6 +4396,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       leaseControlText(control),
     );
     if (markerError) return markerError;
+    const bindError = await this.bindProjectIdFromMarker(request);
+    if (bindError) return bindError;
 
     let next: LeaseState | null = null;
     let holder: LeaseHolder | null = null;
@@ -4368,7 +4408,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         const now = Date.now();
         next = applyLeaseControl(state, control, userId, now);
         if (next === null) holder = leaseHolder(state, userId, now);
-        if (next !== null) await this.storage().put(FREEZE_LEASE_KEY, next);
+        if (next !== null) {
+          // Unbound, the object may be a deleted site's, whose storage stays empty.
+          if (this.identityBound === null) throw new Error("the object is not bound to a project");
+          await this.storage().put(FREEZE_LEASE_KEY, next);
+        }
       } catch (err) {
         failure = err;
       }
@@ -4384,6 +4428,86 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       try { ws.send(frame); } catch { /* socket may have disconnected */ }
     }
     return new Response("OK", { status: 200 });
+  }
+
+  /**
+   * Whether the object holds any storage. For a Worker bound to this class: no
+   * route calls it. It reads one key past the object's own accessor, which a
+   * finished deletion has closed, and writes, loads and binds nothing.
+   */
+  async holdsStorage(): Promise<boolean> {
+    return (await this.ctx.storage.list({ limit: 1 })).size > 0;
+  }
+
+  /**
+   * Act on word that site `projectId` was deleted: tell and close every socket,
+   * then empty the storage if D1 confirms that the site's row is gone. The
+   * notice route calls it once the signature is verified; a Worker bound to this
+   * class may call it directly, and needs no signature, because the binding is
+   * reachable from this account's own Workers alone.
+   *
+   * The gate waits for the work already holding it, a save or a load among
+   * them, and holds back every later event until the storage is empty.
+   */
+  async receiveDeletion(projectId: number): Promise<DeletionOutcome> {
+    this.removeAllSockets();
+    return await this.ctx.blockConcurrencyWhile(() => this.storageDeletion.receive(projectId));
+  }
+
+  /**
+   * The signed notice that the site was deleted. 503 when whether the site
+   * exists was not established or the storage refused: the notice is recorded
+   * for an alarm to complete, and it can be sent again.
+   */
+  private async handleSiteDeleted(request: Request): Promise<Response> {
+    const outcome = await this.receiveDeletion(Number(request.headers.get("X-Internal-Project")));
+    if (outcome === "mismatch") return new Response("Project marker mismatch", { status: 409 });
+    if (outcome === "kept" || outcome === "deleted") return new Response("OK", { status: 200 });
+    return new Response("storage_not_deleted", { status: 503 });
+  }
+
+  /** Tell every socket the project was deleted, and close it. */
+  private removeAllSockets(): void {
+    for (const ws of this.ctx.getWebSockets()) removeSocket(ws, subProjectDeleted, "project_deleted");
+  }
+
+  /** The project memory names, or the one bound in storage, or null. */
+  private async knownProjectId(): Promise<number | null> {
+    if (this.projectId !== null) return this.projectId;
+    const stored = await this.storage().get<unknown>(PROJECT_ID_KEY);
+    return isProjectId(stored) ? stored : null;
+  }
+
+  /**
+   * Stop serving the document of a site found deleted. Unloaded and with no
+   * generation, it is neither saved nor edited: every save returns at once, and
+   * the fences close a socket whose message was already under way.
+   */
+  private leaveDeletedSite(): void {
+    this.docLoaded = false;
+    this.docGeneration = null;
+    this.removeAllSockets();
+  }
+
+  /**
+   * Counts a flush that did not happen as refused work, with what the last try
+   * met. A flush that happened counts nothing.
+   */
+  private refuseUnflushed(flushed: boolean, failure: unknown): void {
+    if (!flushed) this.siteLoad.refused(failure);
+  }
+
+  /**
+   * The membership read, counted as refused work when the database refuses it
+   * before the same error goes on to the caller.
+   */
+  private async readMembershipRowCounted(projectId: number, userId: number): Promise<MembershipRow | null> {
+    try {
+      return await this.readMembershipRow(projectId, userId);
+    } catch (err) {
+      this.siteLoad.refused(err);
+      throw err;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -4435,7 +4559,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     //
     // No `?userId=` param  → subtype 0x01 (project_deleted) to ALL sockets
     //                        (convenor delete-project: every collaborator
-    //                        currently editing must be evicted).
+    //                        currently editing must be evicted), and the
+    //                        storage emptied; see handleSiteDeleted.
     // With `?userId=N`     → subtype 0x02 (removed_from_project) to ONLY
     //                        the sockets whose attachment.userId === N
     //                        (collaborator-left-from-another-tab variant;
@@ -4454,13 +4579,10 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       );
       if (markerError) return markerError;
 
-      const subtype = targetUserId ? subRemovedFromProject : subProjectDeleted;
-      const closeReason = targetUserId ? "removed_from_project" : "project_deleted";
-
+      if (!targetUserId) return await this.handleSiteDeleted(request);
       for (const ws of this.ctx.getWebSockets()) {
         const att = ws.deserializeAttachment() as SocketAttachment | null;
-        if (targetUserId && att?.userId !== Number(targetUserId)) continue;
-        removeSocket(ws, subtype, closeReason);
+        if (att?.userId === Number(targetUserId)) removeSocket(ws, subRemovedFromProject, "removed_from_project");
       }
       return new Response("OK", { status: 200 });
     }
@@ -4639,6 +4761,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // any non-200.
       if (refused || this.persistenceHalted !== null) return this.answerHalted();
       if (failure !== undefined) {
+        this.siteLoad.refused(failure);
         // 503, not 500: the drafts are in the document, only D1 lags, and the
         // dedupe keeper makes a repeated restore safe — so a retry is the
         // right move rather than a hard stop.
@@ -5253,6 +5376,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       }
       if (fenceBlocked || this.persistenceHalted !== null) return this.answerHalted();
       if (failure !== undefined) {
+        this.siteLoad.refused(failure);
         // 503, not 500: the diff is in the document and this route is already
         // documented as idempotent on retry (updates skip a missing entity,
         // inserts skip a present one), so the caller should try again.
@@ -5349,6 +5473,9 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // its own line. The terminal line below is suppressed for those exactly as
       // it is for the flag, so a halt costs one line per attempt and no more.
       let named = false;
+      // What the last failed try met. The tries are one request, which the
+      // database has refused only when none of them succeeds.
+      let failure: unknown;
       for (let attempt = 0; attempt < CLEAR_MARKERS_FLUSH_ATTEMPTS && !flushed && !refused; attempt++) {
         // Drain outside the gate, for the same reason /ingest-sync and
         // /restore-orphans do: inside it the in-flight snapshot's own D1
@@ -5367,6 +5494,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         // knows how to retry.
         await this.ctx.blockConcurrencyWhile(async () => {
           named = false;
+          this.loadRepeats = true;
           try {
             await this.ensureDocLoaded();
             // Inside the gate, after the load and before the first mutation.
@@ -5389,8 +5517,9 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
               }, null);
               mutated = true;
             }
-            flushed = await this.flushSnapshotNow();
+            flushed = await this.flushSnapshotNow("tried");
           } catch (err) {
+            failure = err;
             named = isNamedPersistenceRefusal(err);
             if (!named) {
               console.error(
@@ -5399,9 +5528,12 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
               );
             }
             flushed = false;
+          } finally {
+            this.loadRepeats = false;
           }
         });
       }
+      this.refuseUnflushed(flushed, failure);
 
       if (refused || this.persistenceHalted !== null) return this.answerHalted();
       if (!flushed) {
@@ -5467,18 +5599,24 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       return new Response("Missing auth token", { status: 401 });
     }
 
-    const userId = await this.getUserIdFromToken(token);
-    if (!userId) {
+    const session = await readSessionToken(token, this.env.SESSION_SECRET);
+    if (!session) {
       return new Response("Invalid or expired session", { status: 401 });
     }
+    const { userId } = session;
 
     // Verify project membership (parameterised query). The read's start is
     // what the attachment records; the messages reread it once a minute.
     const membershipReadAt = Date.now();
-    const memberRow = await this.readMembershipRow(projectId, userId);
+    const memberRow = await this.readMembershipRowCounted(projectId, userId);
 
     if (!memberRow) {
       return new Response("Not a project member", { status: 403 });
+    }
+
+    // A session made before the account was suspended or restored admits nobody.
+    if (!isSessionCurrent(session.createdAt, memberRow.sessions_from)) {
+      return new Response("Invalid or expired session", { status: 401 });
     }
 
     const role = parseMemberRole(memberRow.role);
@@ -5634,6 +5772,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       server.send(encoding.toUint8Array(awarenessEncoder));
     }
 
+    this.siteLoad.joined();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -5678,9 +5817,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * The value is the id memory already holds, which every caller has verified —
    * a socket attachment, an authenticated admission, or a signed marker — so
    * this establishes nothing of its own and refuses anything outside the
-   * domain. A put is issued only while this instance has no proof the key
-   * already carries this id, so re-binding the same value costs nothing, and a
-   * put that fails leaves the binding unmade rather than claimed: the next
+   * domain. A put is issued only when the key does not already carry this id,
+   * and then only for a site whose row D1 confirms: storage with no binding is
+   * a new object's, one whose earlier binding failed, or a deleted site's, and
+   * the last has to stay empty. A read, a count or a put that fails leaves the
+   * binding unmade rather than claimed: the next
    * binding path and the next alarm's preflight both try again, and the work
    * that needs a row without a socket waits until one of them lands.
    */
@@ -5689,7 +5830,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     if (!isProjectId(id)) return false;
     if (this.identityBound === id) return true;
     try {
-      await this.storage().put(PROJECT_ID_KEY, id);
+      if ((await this.storage().get<unknown>(PROJECT_ID_KEY)) !== id) {
+        this.rowAbsent = !(await siteExists(this.env.DB, id));
+        if (this.rowAbsent) return false;
+        await this.storage().put(PROJECT_ID_KEY, id);
+      }
     } catch (err) {
       console.error(
         `[persistence][identity] project ${id}: the durable binding was not written`,
@@ -6262,6 +6407,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     if (delivery.state === "alreadyApplied") return Response.json({ alreadyApplied: true, ...body });
     if (delivery.state === "fenceBlocked" || this.persistenceHalted !== null) return this.answerHalted();
     if (delivery.failure !== undefined) {
+      this.siteLoad.refused(delivery.failure);
       if (!isNamedPersistenceRefusal(delivery.failure)) {
         console.error(`[ingest-sync] project ${this.projectId}: rename failed`, delivery.failure);
       }
@@ -6745,12 +6891,12 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     );
   }
 
-  /** The membership row admission and the recheck read. */
-  private readMembershipRow(projectId: number, userId: number): Promise<{ role: string } | null> {
+  /** The membership row admission and the recheck read; none for a suspended account. */
+  private readMembershipRow(projectId: number, userId: number): Promise<MembershipRow | null> {
     return this.env.DB
-      .prepare("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
+      .prepare(MEMBER_ROLE_SQL)
       .bind(projectId, userId)
-      .first<{ role: string }>();
+      .first<MembershipRow>();
   }
 
   /**
@@ -6758,7 +6904,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * and cached in the attachment; a removal reaches an open socket only as
    * `/notify-deleted`, which a caller can fail to send. So a message on a
    * socket last checked `MEMBERSHIP_RECHECK_MS` ago or more rereads the row
-   * before it is processed, and a socket whose row is gone is removed.
+   * before it is processed, and a socket whose row is gone, or whose person's
+   * account is suspended or has been since the last check, is removed.
    *
    * One read per socket at a time: a message arriving while one is in flight
    * waits for the same answer, and the waiters resume in the order they
@@ -6783,7 +6930,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
   }
 
   private async recheckMembership(ws: WebSocket, held: SocketAttachment, startedAt: number): Promise<boolean> {
-    let row: { role: string } | null;
+    let row: MembershipRow | null;
     try {
       row = await this.readMembershipRow(held.projectId, held.userId);
     } catch (err) {
@@ -6792,6 +6939,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // is given one now, still due, so its grace runs from here.
       const lastSuccess = held.membershipCheckedAt ?? startedAt - MEMBERSHIP_RECHECK_MS;
       if (startedAt - lastSuccess >= MEMBERSHIP_GRACE_MS) {
+        this.siteLoad.refused(err);
         closeSocket(ws, MEMBERSHIP_UNVERIFIED_CLOSE);
         return false;
       }
@@ -6806,7 +6954,11 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     // An unknown role is refused as admission refuses it: can-delete would
     // read it as the internal origin.
     const role = row === null ? null : parseMemberRole(row.role);
-    if (role === null) {
+    // A socket last checked before the account was suspended or restored was
+    // opened by a session made before it, which no longer admits anyone.
+    const from = row?.sessions_from ?? null;
+    const outlived = from !== null && !((held.membershipCheckedAt ?? 0) > Date.parse(from));
+    if (role === null || outlived) {
       removeSocket(ws, subRemovedFromProject, "removed_from_project");
       return false;
     }
@@ -7096,6 +7248,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       if (!(this.revertedThisMessage && applied.type === syncProtocol.messageYjsUpdate)) {
         this.relaySync(ws, data);
       }
+      // A step 2 is what a client sends on joining, which is reported there.
+      if (applied.type === syncProtocol.messageYjsUpdate) this.siteLoad.changed();
 
       // Schedule the 30-second alarm if not already set
       this.scheduleSnapshot();
@@ -7160,6 +7314,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     } catch {
       // The peer is already gone.
     }
+    this.siteLoad.left(ws);
 
     // On last-client disconnect, snapshot immediately. Best-effort: a thrown
     // D1 failure here must not surface as an unhandled rejection that could
@@ -7186,7 +7341,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
         // log an exercise has prepared.
         if (await this.drainSuppressed()) return;
         try {
-          await this.snapshotToD1();
+          await this.snapshotToD1("last");
         } catch (err) {
           // The loader and the fence each own their own line; this one adds
           // nothing for either.
@@ -7256,9 +7411,17 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       failure: undefined,
     };
     await this.ctx.blockConcurrencyWhile(async () => {
+      // First, because nothing may be saved for a site known to be gone.
+      const deletion = await this.storageDeletion.resume();
+      if (deletion === "unreadable") run.failure = new Error("a deletion notice could not be read or recorded");
+      if (deletion === "unreadable" || deletion === "stop") return;
       await this.runAlarmPhases(draft, run);
       await this.finaliseAlarm(draft, run);
+      if (deletion === "retry" && !(await this.storageDeletion.postpone())) {
+        run.failure ??= new Error("a deletion notice could not be recorded");
+      }
     });
+    this.siteLoad.tick();
     if (run.failure !== undefined) throw run.failure;
   }
 
@@ -7396,7 +7559,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     let entry: PhaseEntry | null = null;
     try {
       entry = await this.underPhase("snapshot", () => this.captureSnapshotEntry(draft));
-      await this.underPhase("snapshot", () => this.snapshotToD1());
+      await this.underPhase("snapshot", () => this.snapshotToD1("retried"));
     } catch (err) {
       this.failAlarm(draft, run, err);
     }
@@ -7792,6 +7955,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     generation: number,
   ): Promise<SchedulingRecord["finaliser"]> {
     if (this.persistenceHalted !== null) return "none";
+    // Unbound and with no row, the storage is a deleted site's, and stays empty.
+    if (this.identityBound === null && this.rowAbsent) return "none";
     if (this.alarmRefused(slice, turn) || this.ctx.getWebSockets().length > 0) {
       await this.storage().setAlarm(Date.now() + SNAPSHOT_ALARM_MS);
       return "interval";
@@ -8139,6 +8304,10 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       if (err instanceof ExactBaseError) {
         console.error(`[exact-base] project ${this.projectId}: ${err.reason}`);
       }
+      // The load a wake starts is a first try: the event that woke the object
+      // loads again, or its editors reconnect, and that is where it counts.
+      // /clear-course-markers counts its own tries.
+      if (!this.loadRepeats) this.siteLoad.refused(err);
       throw err;
     }
     // After the document is open, and only for a load that opened it: the sweep
@@ -8884,6 +9053,8 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       // A binding that throws synchronously is a throw like any other, and the
       // halt is already recorded.
     }
+    // A deletion notice still to be completed needs its alarm under a halt too.
+    void this.storageDeletion.rearm();
   }
 
   /**
@@ -9010,6 +9181,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     this.timeLedger.clear();
     this.newSessions.clear();
     this.wordBaseline.clear();
+    this.dayCounts.abandon();
     this.timeSeeded = false;
     // Monotonic, and moved here as well as at a settlement: a reader whose await
     // spans the abandonment takes both figures again, and a settlement built
@@ -11245,16 +11417,16 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * flag cannot change underneath it — and turns the silence into a `false` the
    * caller can retry on.
    */
-  private async flushSnapshotNow(): Promise<boolean> {
+  private async flushSnapshotNow(kind?: SaveKind): Promise<boolean> {
     // A halt entered by a snapshot that had already started reaches the route as
     // a thrown refusal; every call after it stops here instead.
     if (this.persistenceHalted !== null) return false;
     if (this.isSnapshotting || !this.projectId || !this.docLoaded) return false;
-    await this.snapshotToD1();
+    await this.snapshotToD1(kind);
     return true;
   }
 
-  async snapshotToD1(): Promise<void> {
+  async snapshotToD1(kind: SaveKind = "asked"): Promise<void> {
     // A halted document is one this instance must not write out: it may hold a
     // deletion enforcement refused, or belong to a row that has passed to a
     // replacement. See `persistenceHalted`.
@@ -11262,10 +11434,26 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     if (!this.projectId || !this.docLoaded) return;
     if (this.isSnapshotting) return; // Prevent duplicate INSERTs from concurrent calls
     this.isSnapshotting = true;
+    const startedAt = Date.now();
     try {
       await this.doSnapshot();
+      const wrote = [this.snapshotBlob, this.snapshotBatch]
+        .some(({ outcome }) => outcome === "landed" || outcome === "adopted");
+      this.siteLoad.saveEnded(kind, wrote ? Date.now() - startedAt : null);
+    } catch (err) {
+      this.siteLoad.saveEnded(kind, null, err);
+      throw err;
     } finally {
       this.isSnapshotting = false;
+    }
+    // Counts an earlier write could not deliver, never inside the save's own
+    // batch: one refused statement there would fail the save. Started once the
+    // lock is free and not awaited, so a slow database holds up neither the
+    // caller, nor the gate it may be in, nor the next save.
+    if (this.dayCounts.waiting) {
+      this.ctx.waitUntil(this.dayCounts.send(
+        this.env.DB, this.ydoc, this.projectId, (err) => this.siteLoad.recordsEnded(err),
+      ));
     }
   }
 
@@ -11511,6 +11699,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
           // A halt refusal is not an insert this pass can fall back from: the
           // fallback would write more rows behind a record the log rejected.
           if (err instanceof PersistenceHaltedError) throw err;
+          this.siteLoad.rowRefused(err);
           return refused(warnBlocked);
         }
       }
@@ -11519,6 +11708,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       return await insertThenBackfill();
     } catch (err) {
       if (err instanceof PersistenceHaltedError) throw err;
+      this.siteLoad.rowRefused(err);
       return refused(warnNew);
     }
   }
@@ -13504,7 +13694,7 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
       inserts.push(
         this.env.DB
           .prepare(
-            "INSERT INTO activity_log (project_id, actor_user_id, verb, entity_type, entity_id, entity_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO activity_log (project_id, actor_user_id, verb, entity_type, entity_id, entity_label, created_at, counted) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
           )
           .bind(
             this.projectId,
@@ -13555,27 +13745,36 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
    * own small batch (the activity feed is append-only — it does not need to be
    * atomic with the yjs_state blob). Best-effort: a D1 failure is logged and the
    * keys are NOT committed, so the snapshot backstop can retry them. Never
-   * throws — it must not break the realtime message path.
+   * throws — it must not break the realtime message path. The day's permanent
+   * counts travel in the same batch, or alone when the feed has nothing new.
    */
   private async flushActivityRows(): Promise<void> {
     if (!this.projectId || !this.docLoaded) return;
     const now = new Date().toISOString();
-    const { inserts, newlyEmittedKeys } = this.buildActivityStatements(now);
-    if (inserts.length === 0) return;
-    // Commit the dedup keys SYNCHRONOUSLY — before the await below — so that
-    // concurrent webSocketMessage handlers (which interleave only at awaits)
-    // can't each slip past the dedup check and re-emit the same entity once per
-    // keystroke. Deferring the commit to after the await (as the snapshot path
-    // safely does, because it runs single-shot) produced a per-keystroke flood
-    // under real concurrent typing. On a write failure we roll the keys back so
-    // a later edit can re-emit; losing one coarse row on a rare D1 error is
-    // acceptable for an append-only feed.
-    for (const { actorUserId, entityKey } of newlyEmittedKeys) {
-      this.activityEmitted.get(actorUserId)?.add(entityKey);
-    }
+    let counts = NO_COUNTS;
+    let newlyEmittedKeys: Array<{ actorUserId: number; entityKey: string }> = [];
     try {
-      await this.env.DB.batch(inserts);
+      counts = this.dayCounts.forEdit(this.env.DB, this.ydoc, this.projectId);
+      const built = this.buildActivityStatements(now);
+      const statements = [...built.inserts, ...counts.statements];
+      if (statements.length === 0) return;
+      newlyEmittedKeys = built.newlyEmittedKeys;
+      // Commit the dedup keys SYNCHRONOUSLY — before the await below — so that
+      // concurrent webSocketMessage handlers (which interleave only at awaits)
+      // can't each slip past the dedup check and re-emit the same entity once per
+      // keystroke. Deferring the commit to after the await (as the snapshot path
+      // safely does, because it runs single-shot) produced a per-keystroke flood
+      // under real concurrent typing. On a write failure we roll the keys back so
+      // a later edit can re-emit; losing one coarse row on a rare D1 error is
+      // acceptable for an append-only feed.
+      for (const { actorUserId, entityKey } of newlyEmittedKeys) {
+        this.activityEmitted.get(actorUserId)?.add(entityKey);
+      }
+      await this.env.DB.batch(statements);
+      this.siteLoad.recordsEnded();
     } catch (err) {
+      this.siteLoad.recordsEnded(err);
+      counts.undo();
       for (const { actorUserId, entityKey } of newlyEmittedKeys) {
         this.activityEmitted.get(actorUserId)?.delete(entityKey);
       }
@@ -14643,21 +14842,5 @@ export class ProjectCollaborationDO extends DurableObject<Env> {
     if (control.intent === "hold" && !control.on) {
       await this.storage().setAlarm(Date.now());
     }
-  }
-
-  // -------------------------------------------------------------------------
-  // Session token validation
-  // -------------------------------------------------------------------------
-
-  /**
-   * Validate the session token from the WebSocket query string.
-   *
-   * Thin wrapper around the shared `getUserIdFromToken` helper in
-   * `workers/auth.ts`; kept as a method so existing call sites remain
-   * unchanged. The shared helper accepts the SESSION_SECRET as an argument
-   * so the module is decoupled from `this.env`.
-   */
-  private async getUserIdFromToken(token: string): Promise<number | null> {
-    return getUserIdFromTokenShared(token, this.env.SESSION_SECRET);
   }
 }

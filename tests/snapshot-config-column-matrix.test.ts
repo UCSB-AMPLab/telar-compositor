@@ -17,7 +17,7 @@
  * removes them, and collaborators are refused. For those six, and only those
  * six, absent is treated as unreadable.
  *
- * @version v1.5.8-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -567,6 +567,7 @@ describe("the end-to-end path a planted url actually takes", () => {
   function makeLiveDo(db: D1Database) {
     const ctx = {
       getWebSockets: () => [] as unknown[],
+      waitUntil: () => {},
       blockConcurrencyWhile: async (fn: () => Promise<unknown>) => fn(),
       storage: {
       getAlarm: async () => null,

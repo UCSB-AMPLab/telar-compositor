@@ -8,6 +8,8 @@
  *     (repudiation/tampering gate: no free-text verbs reach the table),
  *     then opportunistically prunes rows beyond a per-project cap so the
  *     table cannot grow unbounded (no cron — minimal-computing ethos).
+ *     The entry, the day's permanent counts (`stat_days`) and the prune are
+ *     one batch, so an entry marked `counted` was never left out of them.
  *     The whole call is wrapped in try/catch and FAILS OPEN: an activity
  *     write must never break the save/publish/sync it rides alongside.
  *
@@ -23,12 +25,14 @@
  * never a client-supplied request field — the spoofing mitigation lives at
  * the call sites, this module just persists whatever id it is handed.
  *
- * @version v1.5.0-beta
+ * @version v1.6.0-beta
  */
 
 import { eq, desc, sql } from "drizzle-orm";
 import { getDb } from "~/lib/db.server";
 import { activity_log, users } from "~/db/schema";
+import { statDay } from "~/lib/stat-refs";
+import { countDay, type DayAmounts } from "~/lib/stat-writes";
 
 type DbInstance = ReturnType<typeof getDb>;
 
@@ -67,6 +71,14 @@ export type ActivityEntityType = (typeof ACTIVITY_ENTITY_TYPES)[number];
 export { ACTIVITY_RETENTION_CAP } from "../../workers/collaboration-helpers";
 import { ACTIVITY_RETENTION_CAP } from "../../workers/collaboration-helpers";
 
+/** What each verb adds to the day. A verb absent here adds nothing. */
+const COUNTED_AS: Partial<Record<ActivityVerb, DayAmounts>> = {
+  edited: { edited: 1 },
+  added: { added: 1 },
+  synced: { syncs: 1 },
+  published: { publishes: 1 },
+};
+
 const VERB_SET = new Set<string>(ACTIVITY_VERBS);
 const ENTITY_TYPE_SET = new Set<string>(ACTIVITY_ENTITY_TYPES);
 
@@ -93,7 +105,8 @@ export interface RecentActivityRow {
 }
 
 /**
- * Insert one coarse activity row, then prune rows beyond the per-project cap.
+ * Insert one coarse activity row, add it to the day's permanent counts, and
+ * prune rows beyond the per-project cap, in one batch.
  *
  * Validates `verb` and `entity_type` against the fixed allow-sets; an invalid
  * value is a no-op (returns without inserting) rather than persisting junk.
@@ -109,22 +122,28 @@ export async function recordActivity(
       return;
     }
 
-    await db.insert(activity_log).values({
+    const now = new Date().toISOString();
+    const amounts = COUNTED_AS[input.verb];
+    const count = amounts !== undefined && input.actorUserId !== null
+      ? [countDay(db, statDay(now), input.actorUserId, input.projectId, amounts)]
+      : [];
+    const entry = db.insert(activity_log).values({
       project_id: input.projectId,
       actor_user_id: input.actorUserId ?? null,
       verb: input.verb,
       entity_type: input.entityType,
       entity_id: input.entityId ?? null,
       entity_label: input.entityLabel ?? null,
+      created_at: now,
+      counted: count.length > 0,
     });
 
     // Opportunistic prune: keep only the most-recent ACTIVITY_RETENTION_CAP
     // rows for this project. Subquery selects the ids to keep (DESC by
     // created_at, then id as a tiebreaker); delete everything else for the
     // project. project-scoped — never touches other projects' rows.
-    await db.run(sql`
-      DELETE FROM ${activity_log}
-      WHERE ${activity_log.project_id} = ${input.projectId}
+    const prune = db.delete(activity_log).where(sql`
+        ${activity_log.project_id} = ${input.projectId}
         AND ${activity_log.id} NOT IN (
           SELECT ${activity_log.id} FROM ${activity_log}
           WHERE ${activity_log.project_id} = ${input.projectId}
@@ -132,6 +151,7 @@ export async function recordActivity(
           LIMIT ${ACTIVITY_RETENTION_CAP}
         )
     `);
+    await db.batch([entry, ...count, prune]);
   } catch {
     // Fail open — an activity write must never break the save/publish/sync
     // it rides alongside. The feed simply misses a row.

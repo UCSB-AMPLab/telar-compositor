@@ -16,11 +16,11 @@
  *     avatar, failing open to [] on query failure.
  *
  * Mocking strategy mirrors tests/membership.server.test.ts: chainable drizzle
- * spies (`insert().values()`, `run(sql)`, `select().from().leftJoin().where()
+ * spies (`insert().values()`, `delete().where(sql)`, `select().from().leftJoin().where()
  * .orderBy().limit()`) so we assert on the SQL shape without spinning up
  * miniflare.
  *
- * @version v1.3.0-beta
+ * @version v1.6.0-beta
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -32,8 +32,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /** Calls to `db.insert(table).values(values)` queue here in order. */
 const insertCalls: Array<{ table: unknown; values: unknown }> = [];
 
-/** Calls to `db.run(sql)` queue here in order (the prune DELETE). */
-const runCalls: Array<{ arg: unknown }> = [];
+/** The conditions of `db.delete(table).where(sql)`, in order (the prune). */
+const pruneCalls: Array<{ arg: unknown }> = [];
+
+/** The statements of each `db.batch`, in order. */
+const batches: unknown[][] = [];
 
 /** Captured shape of the single `db.select(...)` chain getRecentActivity builds. */
 interface SelectCapture {
@@ -55,7 +58,8 @@ let insertThrows = false;
 
 function resetMocks() {
   insertCalls.length = 0;
-  runCalls.length = 0;
+  pruneCalls.length = 0;
+  batches.length = 0;
   selectCalls.length = 0;
   selectResult = [];
   selectThrows = false;
@@ -69,13 +73,17 @@ vi.mock("~/lib/db.server", () => ({
         values: (values: unknown) => {
           insertCalls.push({ table, values });
           if (insertThrows) throw new Error("insert failed");
-          return Promise.resolve(undefined);
+          return "entry";
+        },
+        select: () => "count",
+      }),
+      delete: () => ({
+        where: (arg: unknown) => {
+          pruneCalls.push({ arg });
+          return "prune";
         },
       }),
-      run: (arg: unknown) => {
-        runCalls.push({ arg });
-        return Promise.resolve(undefined);
-      },
+      batch: async (statements: unknown[]) => { batches.push(statements); },
       select: (columns?: unknown) => {
         const capture: SelectCapture = {
           columns,
@@ -177,6 +185,8 @@ describe("recordActivity", () => {
       entity_type: "story",
       entity_id: "sondondo-valley",
       entity_label: "Sondondo Valley",
+      created_at: expect.any(String),
+      counted: true,
     });
   });
 
@@ -211,7 +221,11 @@ describe("recordActivity", () => {
       entity_type: "site",
       entity_id: null,
       entity_label: null,
+      created_at: expect.any(String),
+      // An entry that names nobody adds to no person's day.
+      counted: false,
     });
+    expect(batches).toEqual([["entry", "prune"]]);
   });
 
   it("is a no-op for an invalid verb (repudiation gate — never inserts free text)", async () => {
@@ -226,7 +240,7 @@ describe("recordActivity", () => {
     });
 
     expect(insertCalls).toHaveLength(0);
-    expect(runCalls).toHaveLength(0);
+    expect(pruneCalls).toHaveLength(0);
   });
 
   it("is a no-op for an invalid entity_type", async () => {
@@ -253,13 +267,14 @@ describe("recordActivity", () => {
       entityId: "x",
     });
 
-    // One INSERT followed by one prune DELETE.
+    // The entry, the day's count, and the prune, in one batch.
+    expect(batches).toEqual([["entry", "count", "prune"]]);
     expect(insertCalls).toHaveLength(1);
-    expect(runCalls).toHaveLength(1);
+    expect(pruneCalls).toHaveLength(1);
 
     // The prune is project-scoped (references project_id and the project we
     // wrote to) and bounded by the retention cap.
-    const { strings, numbers } = collectLeaves(runCalls[0].arg);
+    const { strings, numbers } = collectLeaves(pruneCalls[0].arg);
     expect(strings.some((s) => s.includes("project_id"))).toBe(true);
     expect(numbers).toContain(7);
     expect(numbers).toContain(ACTIVITY_RETENTION_CAP);
@@ -288,7 +303,7 @@ describe("recordActivity", () => {
 
     // INSERT was attempted; the prune never ran because the throw short-circuited.
     expect(insertCalls).toHaveLength(1);
-    expect(runCalls).toHaveLength(0);
+    expect(pruneCalls).toHaveLength(0);
   });
 });
 

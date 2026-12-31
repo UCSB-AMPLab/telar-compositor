@@ -20,6 +20,7 @@ import { WebsocketProvider } from "y-websocket";
 import * as decoding from "lib0/decoding";
 import { useTranslation } from "react-i18next";
 import { useToast } from "~/hooks/use-toast";
+import { carryMessage } from "~/lib/carried-message";
 import { createUndoManager } from "~/lib/undo-manager";
 import { watchLiveness } from "~/lib/connection-liveness";
 import { watchPresenceExpiry } from "~/lib/presence-expiry";
@@ -470,33 +471,16 @@ export function CollaborationProvider({
       }
     };
     installSessionControlHandler(wsProvider, {
+      // Both leave by a full page load, so the message is carried to the
+      // page that follows rather than shown here.
       onProjectDeleted: () => {
-        // Convenor deleted the project. Sticky destructive toast
-        // because the user is being kicked off and must read the
-        // message; critical: true → role="alert" so screen readers
-        // announce immediately. Then redirect to /dashboard so the
-        // user lands somewhere sensible.
-        showToast({
-          message: t("project_deleted_ws_toast", {
-            defaultValue:
-              "This project was deleted by the convenor — your unsaved changes are lost.",
-          }),
-          type: "destructive",
-          autoDismissMs: null,
-          critical: true,
-        });
+        carryMessage("project_deleted_ws_toast");
         goToDashboard();
       },
+      // The person left in another tab, was removed by someone else, or had
+      // their account suspended; the frame does not say which.
       onRemovedFromProject: () => {
-        // Single-socket variant: the user left the project from
-        // another tab; this tab disconnects gracefully with the
-        // default 5s info toast.
-        showToast({
-          message: t("removed_from_project_ws_toast", {
-            defaultValue: "You left this project from another tab.",
-          }),
-          type: "info",
-        });
+        carryMessage("removed_from_project_ws_toast");
         goToDashboard();
       },
       onStateReset: () => {
